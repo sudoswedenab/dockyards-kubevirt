@@ -51,6 +51,7 @@ type reconcilerOptions struct {
 	dockyardsSystemNamespace             string
 	validNodeIPSubnets                   []string
 	enableMultus                         bool
+	enableInPlaceUpdates                 bool
 	networkInterfaceMultiqueue           bool
 	useBlockStorage                      bool
 	enableWorkloadIngress                bool
@@ -72,6 +73,7 @@ func main() {
 	pflag.StringVar(&recOpts.dataVolumeStorageClassName, "data-volume-storage-class-name", "rook-ceph-block", "data volume storage class name")
 	pflag.BoolVar(&recOpts.enableMultus, "enable-multus", false, "enable multus (experimental)")
 	pflag.BoolVar(&recOpts.useBlockStorage, "use-block-storage", true, "use block storage")
+	pflag.BoolVar(&recOpts.enableInPlaceUpdates, "enable-in-place-updates", false, "configure worker MachineDeployment rollout budgets for Cluster API in-place updates")
 	pflag.StringSliceVar(&recOpts.validNodeIPSubnets, "valid-node-ip-subnets", []string{}, "valid node IP subnets")
 	pflag.BoolVar(&recOpts.enableWorkloadIngress, "workload-ingress", true, "enable workload ingress")
 	pflag.StringVar(&recOpts.talosClusterDiscoveryServiceEndpoint, "talos-discovery-service-endpoint", "", "use talos cluster discovery service other than the default one provided by talos, set this to '0' to disable use of discovery service")
@@ -252,6 +254,7 @@ func doEnableReconcilers(ctx context.Context, mgr manager.Manager, dockyardsConf
 		DataVolumeStorageClassName:           &recOpts.dataVolumeStorageClassName,
 		EnableMultus:                         recOpts.enableMultus,
 		UseBlockStorage:                      recOpts.useBlockStorage,
+		EnableInPlaceUpdates:                 recOpts.enableInPlaceUpdates,
 		ValidNodeIPSubnets:                   recOpts.validNodeIPSubnets,
 		DockyardsConfig:                      dockyardsConfig,
 		NetworkInterfaceMultiQueue:           recOpts.networkInterfaceMultiqueue,
