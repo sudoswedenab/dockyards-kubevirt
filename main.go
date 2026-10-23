@@ -49,6 +49,7 @@ type reconcilerOptions struct {
 	gatewayNamespace                     string
 	talosClusterDiscoveryServiceEndpoint string
 	dockyardsSystemNamespace             string
+	talosVersionDefault                  string
 	validNodeIPSubnets                   []string
 	enableMultus                         bool
 	enableInPlaceUpdates                 bool
@@ -79,7 +80,16 @@ func main() {
 	pflag.StringVar(&recOpts.talosClusterDiscoveryServiceEndpoint, "talos-discovery-service-endpoint", "", "use talos cluster discovery service other than the default one provided by talos, set this to '0' to disable use of discovery service")
 	pflag.BoolVar(&recOpts.networkInterfaceMultiqueue, "network-interface-multiqueue-default", true, "enable network interface multiqueue on all vm interfaces")
 	pflag.BoolVar(&enableReconcilers, "enable-reconcilers", true, "enable reconcilers")
+	pflag.StringVar(&recOpts.talosVersionDefault, "talos-version-default", controllers.DefaultTalosVersion, "default Talos configuration compatibility version when cluster does not set spec.advanced.kubevirt.talos.talosVersion")
 	pflag.Parse()
+
+	normalizedTalosVersionDefault, err := controllers.NormalizeAndValidateTalosVersion(recOpts.talosVersionDefault)
+	if err != nil {
+		slog.Error("invalid --talos-version-default", "err", err)
+
+		os.Exit(1)
+	}
+	recOpts.talosVersionDefault = normalizedTalosVersionDefault
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -251,6 +261,7 @@ func doEnableReconcilers(ctx context.Context, mgr manager.Manager, dockyardsConf
 	err = (&controllers.DockyardsNodePoolReconciler{
 		Client:                               mgr.GetClient(),
 		TalosClusterDiscoveryServiceEndpoint: recOpts.talosClusterDiscoveryServiceEndpoint,
+		TalosVersionDefault:                  recOpts.talosVersionDefault,
 		DataVolumeStorageClassName:           &recOpts.dataVolumeStorageClassName,
 		EnableMultus:                         recOpts.enableMultus,
 		UseBlockStorage:                      recOpts.useBlockStorage,
