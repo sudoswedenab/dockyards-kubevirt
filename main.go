@@ -80,7 +80,7 @@ func main() {
 	pflag.StringVar(&recOpts.talosClusterDiscoveryServiceEndpoint, "talos-discovery-service-endpoint", "", "use talos cluster discovery service other than the default one provided by talos, set this to '0' to disable use of discovery service")
 	pflag.BoolVar(&recOpts.networkInterfaceMultiqueue, "network-interface-multiqueue-default", true, "enable network interface multiqueue on all vm interfaces")
 	pflag.BoolVar(&enableReconcilers, "enable-reconcilers", true, "enable reconcilers")
-	pflag.StringVar(&recOpts.talosVersionDefault, "talos-version-default", controllers.DefaultTalosVersion, "default Talos configuration compatibility version when cluster does not set spec.advanced.kubevirt.talos.talosVersion")
+	pflag.StringVar(&recOpts.talosVersionDefault, "talos-version-default", controllers.DefaultTalosVersion, "default Talos configuration compatibility version when cluster does not set the talos.dockyards.io/talos-version annotation")
 	pflag.Parse()
 
 	normalizedTalosVersionDefault, err := controllers.NormalizeAndValidateTalosVersion(recOpts.talosVersionDefault)
