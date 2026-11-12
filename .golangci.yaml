@@ -60,6 +60,10 @@ linters:
       - third_party$
       - builtin$
       - examples$
+    rules:
+      - path: 'internal/talospatch/*'
+        linters:
+          - govet
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0
