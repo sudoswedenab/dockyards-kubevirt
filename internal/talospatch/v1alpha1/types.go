@@ -291,26 +291,26 @@ type ArgValue []string
 
 var _ yaml.IsZeroer = &ArgValue{}
 
-func (a *ArgValue) IsZero() bool {
-	return *a == nil
+func (v *ArgValue) IsZero() bool {
+	return *v == nil
 }
 
-// NOTE: `a` needs to not be passed by reference, since otherwise the yaml package will not call this function.
-func (a ArgValue) MarshalYAML() (any, error) {
-	if len(a) == 0 {
+// NOTE: `e` needs to not be passed by reference, since otherwise the yaml package will not call this function.
+func (v ArgValue) MarshalYAML() (any, error) {
+	if len(v) == 0 {
 		return nil, nil
 	}
 
-	if len(a) == 1 {
+	if len(v) == 1 {
 		return &yaml.Node{
 			Kind:  yaml.ScalarNode,
 			Tag:   "!!str",
-			Value: (a)[0],
+			Value: (v)[0],
 		}, nil
 	}
 
-	content := make([]*yaml.Node, 0, len(a))
-	for _, value := range a {
+	content := make([]*yaml.Node, 0, len(v))
+	for _, value := range v {
 		content = append(content, &yaml.Node{
 			Kind:  yaml.ScalarNode,
 			Tag:   "!!str",
