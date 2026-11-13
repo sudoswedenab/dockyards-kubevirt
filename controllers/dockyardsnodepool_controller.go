@@ -387,6 +387,7 @@ func (r *DockyardsNodePoolReconciler) reconcileMachineTemplate(ctx context.Conte
 				Spec: kubevirtv1.VirtualMachineInstanceSpec{
 					Domain: kubevirtv1.DomainSpec{
 						CPU: &kubevirtv1.CPU{
+							//nolint:gosec
 							Cores: uint32(cpu.Value()),
 						},
 						Devices: kubevirtv1.Devices{
