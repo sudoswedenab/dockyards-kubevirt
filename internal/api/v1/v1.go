@@ -16,7 +16,8 @@ package v1
 
 import (
 	"context"
-	"errors"
+	"html"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -85,7 +86,7 @@ type SubjectAllowCache struct {
 }
 
 func (c *SubjectAllowCache) isAllowedVM(ctx context.Context, stream *console.Stream, subject string, resourceName string) bool {
-	allowList := c.allowList(ctx, subject, resourceName, stream)
+	allowList := c.allowList(ctx, subject, stream)
 
 	allowList.Mtx.Lock()
 	allowed, found := allowList.VirtualMachines[resourceName]
@@ -98,7 +99,7 @@ func (c *SubjectAllowCache) isAllowedVM(ctx context.Context, stream *console.Str
 	return allowed
 }
 
-func (c *SubjectAllowCache) allowList(ctx context.Context, subject string, resourceName string, stream *console.Stream) *AllowList {
+func (c *SubjectAllowCache) allowList(ctx context.Context, subject string, stream *console.Stream) *AllowList {
 	c.Mtx.Lock()
 	if c.AllowList == nil {
 		c.AllowList = make(map[*console.Stream]*AllowList)
@@ -168,17 +169,17 @@ func (c *SubjectAllowCache) watchSubjectAllowEntries(ctx context.Context, allowL
 	tick := make(chan struct{})
 	synced := atomic.Bool{}
 	funcs := cache.ResourceEventHandlerFuncs{
-		AddFunc: func(obj interface{}) {
+		AddFunc: func(_ any) {
 			if synced.Load() {
 				tick <- struct{}{}
 			}
 		},
-		UpdateFunc: func(oldObj, newObj interface{}) {
+		UpdateFunc: func(_, _ any) {
 			if synced.Load() {
 				tick <- struct{}{}
 			}
 		},
-		DeleteFunc: func(obj interface{}) {
+		DeleteFunc: func(_ any) {
 			if synced.Load() {
 				tick <- struct{}{}
 			}
@@ -269,7 +270,7 @@ func (v *KubeVirt) connect(ctx context.Context, path string) (*websocket.Conn, e
 	u := targetURL.String()
 	logger.Debug("connecting", "url", u, "config", v.cfg)
 
-	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -279,7 +280,7 @@ func (v *KubeVirt) connect(ctx context.Context, path string) (*websocket.Conn, e
 
 func (v *KubeVirt) SerialConsole(ctx context.Context, namespace string, name string) (*websocket.Conn, error) {
 	if namespace == "" {
-		namespace = "default"
+		namespace = corev1.NamespaceDefault
 	}
 
 	return v.connect(ctx, fmt.Sprintf("/apis/subresources.kubevirt.io/v1/namespaces/%s/virtualmachineinstances/%s/console", namespace, name))
@@ -287,7 +288,7 @@ func (v *KubeVirt) SerialConsole(ctx context.Context, namespace string, name str
 
 func (v *KubeVirt) VNC(ctx context.Context, namespace string, name string) (*websocket.Conn, error) {
 	if namespace == "" {
-		namespace = "default"
+		namespace = corev1.NamespaceDefault
 	}
 
 	return v.connect(ctx, fmt.Sprintf("/apis/subresources.kubevirt.io/v1/namespaces/%s/virtualmachineinstances/%s/vnc", namespace, name))
@@ -301,13 +302,8 @@ func checkOrigin(configManager *dyconfig.ConfigManager) func(r *http.Request) bo
 		}
 
 		allowedOrigins := configManager.GetStringSliceOrDefault(dyconfig.KeyAllowedOrigins, nil)
-		for _, o := range allowedOrigins {
-			if o == origin {
-				return true
-			}
-		}
 
-		return false
+		return slices.Contains(allowedOrigins, origin)
 	}
 }
 
@@ -388,7 +384,7 @@ func (a *API) setVirtualMachineState(w http.ResponseWriter, r *http.Request) {
 
 	namespace := r.PathValue("namespace")
 	if namespace == "" {
-		namespace = "default"
+		namespace = corev1.NamespaceDefault
 	}
 	name := r.PathValue("name")
 	powerState := PowerState(r.PathValue("powerstate"))
@@ -418,37 +414,25 @@ func (a *API) setVirtualMachineState(w http.ResponseWriter, r *http.Request) {
 	default:
 		logger.Error("invalid power state", "powerState", powerState)
 		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte("invalid powerstate: " + powerState)) // Best effort
+		out := html.EscapeString(fmt.Sprintf("invalid powerstate: %s", powerState))
+		_, _ = w.Write([]byte(out)) // Best effort
 
 		return
 	}
 
-	if err != nil {
-		logger.Error("could not set vm power state", "powerState", powerState, "err", err)
-
-		var e *apierrors.StatusError
-		if errors.As(err, &e) {
-			code := int(e.Status().Code)
-			if code == http.StatusConflict {
-				// Pausing something that is already paused is fine.
-				w.WriteHeader(http.StatusOK)
-
-				return
-			}
-			if code == 0 {
-				code = http.StatusInternalServerError
-			}
-			w.WriteHeader(code)
-			_, _ = w.Write([]byte(e.Status().Message)) // Best effort
-
-			return
-		}
-
-		w.WriteHeader(http.StatusInternalServerError)
+	if err == nil {
+		return
+	}
+	logger.Error("could not set vm power state", "powerState", powerState, "err", err)
+	if apierrors.IsConflict(err) {
+		// Pausing something that is already paused is fine.
+		w.WriteHeader(http.StatusOK)
 
 		return
 	}
 
+	w.WriteHeader(http.StatusInternalServerError)
+	_, _ = w.Write([]byte(http.StatusText(http.StatusInternalServerError)))
 }
 
 func (a *API) console(w http.ResponseWriter, r *http.Request) {
@@ -500,7 +484,7 @@ func (a *API) startConsole(ctx context.Context, server *console.Server, stream *
 
 	logger := console.LoggerFrom(ctx)
 
-	allowList := a.subjectAllowCache.allowList(ctx, server.Subject, stream.ResourceName, stream)
+	allowList := a.subjectAllowCache.allowList(ctx, server.Subject, stream)
 
 	kvconsole, err := a.kubevirt.SerialConsole(ctx, objectName.Namespace, objectName.Name)
 	if err != nil {
@@ -584,7 +568,7 @@ func (a *API) vnc(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	conn.SetCloseHandler(func(code int, text string) error {
+	conn.SetCloseHandler(func(_ int, _ string) error {
 		cancel()
 
 		return nil
@@ -596,7 +580,7 @@ func (a *API) vnc(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
-	vnc.SetCloseHandler(func(code int, text string) error {
+	vnc.SetCloseHandler(func(_ int, _ string) error {
 		cancel()
 
 		return nil
