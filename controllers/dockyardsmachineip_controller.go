@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net/netip"
 	"slices"
 	"time"
@@ -107,7 +108,7 @@ func (r *DockyardsMachineIPReconciler) Reconcile(ctx context.Context, req ctrl.R
 		return ctrl.Result{}, err
 	}
 
-	clusterRange, err := newIPv4Range(config.Subnet, controlPlaneReplicas+controlPlaneReserveSurge)
+	clusterRange, err := newIPRange(config.Subnet, controlPlaneReplicas+controlPlaneReserveSurge)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -414,7 +415,7 @@ func (r *DockyardsMachineIPReconciler) ensureDockyardsIPAMClaim(
 	return claim, nil
 }
 
-func (r *DockyardsMachineIPReconciler) ensureClaimAddress(ctx context.Context, claim *dockyardskubevirtv1.DockyardsIPAMClaim, subnet ipv4Range) (netip.Addr, error) {
+func (r *DockyardsMachineIPReconciler) ensureClaimAddress(ctx context.Context, claim *dockyardskubevirtv1.DockyardsIPAMClaim, subnet ipRange) (netip.Addr, error) {
 	if claim.Spec.Address != "" {
 		ip, err := netip.ParseAddr(claim.Spec.Address)
 		if err != nil {
@@ -473,7 +474,7 @@ func (r *DockyardsMachineIPReconciler) allocateClaimAddress(
 	exceptClaimName,
 	clusterName string,
 	controlPlane bool,
-	subnet ipv4Range,
+	subnet ipRange,
 ) (netip.Addr, error) {
 	var claimList dockyardskubevirtv1.DockyardsIPAMClaimList
 	err := r.List(ctx, &claimList, client.InNamespace(namespace))
@@ -481,7 +482,7 @@ func (r *DockyardsMachineIPReconciler) allocateClaimAddress(
 		return netip.Addr{}, err
 	}
 
-	inUse := map[uint32]struct{}{}
+	inUse := map[netip.Addr]struct{}{}
 	for _, claim := range claimList.Items {
 		if claim.Name == exceptClaimName {
 			continue
@@ -500,31 +501,31 @@ func (r *DockyardsMachineIPReconciler) allocateClaimAddress(
 			return netip.Addr{}, fmt.Errorf("non-ipv4 address %q in dockyards ipam claim %s/%s", claim.Spec.Address, claim.Namespace, claim.Name)
 		}
 
-		inUse[ipv4ToUint32(ip)] = struct{}{}
+		inUse[ip] = struct{}{}
 	}
 
 	return nextAvailableIP(controlPlane, inUse, subnet)
 }
 
-func nextAvailableIP(controlPlane bool, inUse map[uint32]struct{}, subnet ipv4Range) (netip.Addr, error) {
+func nextAvailableIP(controlPlane bool, inUse map[netip.Addr]struct{}, subnet ipRange) (netip.Addr, error) {
 	if controlPlane {
-		for v := subnet.controlPlaneStart; v <= subnet.controlPlaneEnd; v++ {
-			if _, exists := inUse[v]; exists {
+		for addr := subnet.controlPlaneStart; addr.Compare(subnet.controlPlaneEnd) != 1; addr = addr.Next() {
+			if _, exists := inUse[addr]; exists {
 				continue
 			}
 
-			return uint32ToIPv4(v), nil
+			return addr, nil
 		}
 
 		return netip.Addr{}, errNoControlPlaneIPsAvailable
 	}
 
-	for v := subnet.workerStart; v <= subnet.workerEnd; v++ {
-		if _, exists := inUse[v]; exists {
+	for addr := subnet.workerStart; addr.Compare(subnet.workerEnd) != 1; addr = addr.Next() {
+		if _, exists := inUse[addr]; exists {
 			continue
 		}
 
-		return uint32ToIPv4(v), nil
+		return addr, nil
 	}
 
 	return netip.Addr{}, errNoWorkerIPsAvailable
@@ -613,73 +614,66 @@ func machineOwnerReferenceExists(ownerReferences []metav1.OwnerReference, uid ty
 	return false
 }
 
-type ipv4Range struct {
-	network           uint32
-	broadcast         uint32
-	controlPlaneStart uint32
-	controlPlaneEnd   uint32
-	workerStart       uint32
-	workerEnd         uint32
+type ipRange struct {
+	controlPlaneStart netip.Addr
+	controlPlaneEnd   netip.Addr
+	workerStart       netip.Addr
+	workerEnd         netip.Addr
 }
 
-func newIPv4Range(prefix netip.Prefix, controlPlaneReserved int) (ipv4Range, error) {
+func newIPRange(prefix netip.Prefix, controlPlaneReserved int) (ipRange, error) {
 	if controlPlaneReserved < 1 {
 		controlPlaneReserved = 1
 	}
 
-	masked := prefix.Masked()
-	if !masked.Addr().Is4() {
-		return ipv4Range{}, fmt.Errorf("subnet %q is not IPv4", prefix)
+	networkAddr := prefix.Addr()
+
+	usable := big.NewInt(0).SetBit(big.NewInt(0), networkAddr.BitLen()-prefix.Bits(), 1)
+	usable.Sub(usable, big.NewInt(1))
+
+	// The last address of an IPv4 prefix is reserved for broadcast and not usable.
+	if networkAddr.Is4() {
+		usable.Sub(usable, big.NewInt(1))
 	}
 
-	bits := masked.Bits()
-	if bits > 32 {
-		return ipv4Range{}, fmt.Errorf("invalid subnet mask bits: %d", bits)
+	// There is no support for adding addresses together in the standard library.
+	// The address is converted to a byte slice to allow integer arithmetic.
+	b := networkAddr.AsSlice()
+	end := big.NewInt(0).SetBytes(b)
+	end.Add(end, usable)
+
+	workerEnd, ok := netip.AddrFromSlice(end.Bytes())
+	if !ok {
+		return ipRange{}, fmt.Errorf("unexpected result parsing bytes as address")
 	}
 
-	network := ipv4ToUint32(masked.Addr())
-	hostBits := 32 - bits
-	if hostBits == 0 {
-		return ipv4Range{}, fmt.Errorf("subnet %q does not contain host addresses", prefix)
+	// First usable address of prefix is assumed to be reserved for a gateway.
+	// Is only calculated to get the address after the first usable one.
+	firstUsable := networkAddr.Next()
+
+	// Control plane range starts after the first usable address.
+	controlPlaneStart := firstUsable.Next()
+	b = controlPlaneStart.AsSlice()
+	end = new(big.Int).SetBytes(b)
+	end.Add(end, new(big.Int).SetUint64(uint64(controlPlaneReserved-1)))
+
+	controlPlaneEnd, ok := netip.AddrFromSlice(end.Bytes())
+	if !ok {
+		return ipRange{}, fmt.Errorf("unexpected result parsing bytes as address")
 	}
 
-	broadcast := network + (1 << hostBits) - 1
+	workerStart := controlPlaneEnd.Next()
 
-	firstUsable := network + 1
-	controlPlaneStart := firstUsable + 1
-	controlPlaneEnd := controlPlaneStart + uint32(controlPlaneReserved) - 1
-	workerStart := controlPlaneEnd + 1
-	workerEnd := broadcast - 1
-
-	if workerStart > workerEnd {
-		return ipv4Range{}, fmt.Errorf("subnet %q too small for reserved gateway and control-plane addresses", prefix)
+	if workerStart.Compare(workerEnd) == 1 {
+		return ipRange{}, fmt.Errorf("subnet %q too small for reserved gateway and control-plane addresses", prefix)
 	}
 
-	return ipv4Range{
-		network:           network,
-		broadcast:         broadcast,
+	return ipRange{
 		controlPlaneStart: controlPlaneStart,
 		controlPlaneEnd:   controlPlaneEnd,
 		workerStart:       workerStart,
 		workerEnd:         workerEnd,
 	}, nil
-}
-
-func ipv4ToUint32(addr netip.Addr) uint32 {
-	bytes := addr.As4()
-
-	return uint32(bytes[0])<<24 | uint32(bytes[1])<<16 | uint32(bytes[2])<<8 | uint32(bytes[3])
-}
-
-func uint32ToIPv4(value uint32) netip.Addr {
-	bytes := [4]byte{
-		byte((value >> 24) & 0xFF),
-		byte((value >> 16) & 0xFF),
-		byte((value >> 8) & 0xFF),
-		byte(value & 0xFF),
-	}
-
-	return netip.AddrFrom4(bytes)
 }
 
 func upsertLinkConfigPatch(patches []string, interfaceName, addressWithPrefix string) ([]string, bool, error) {
