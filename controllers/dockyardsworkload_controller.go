@@ -101,7 +101,7 @@ func (r *DockyardsWorkloadReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		return ctrl.Result{}, nil
 	}
 
-	gatewayParentRef, err := r.resolveGatewayParentReference(ctx, &ownerCluster)
+	gatewayParentRef, err := resolveClusterGatewayParentReference(&ownerCluster, r.GatewayParentReference)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -351,7 +351,6 @@ func (r *DockyardsWorkloadReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		if operationResult != controllerutil.OperationResultNone {
 			logger.Info("reconciled tls route", "result", operationResult)
 		}
-
 	}
 
 	return ctrl.Result{}, nil
@@ -395,10 +394,6 @@ func (r *DockyardsWorkloadReconciler) serviceToWorkload(ctx context.Context, obj
 			},
 		},
 	}
-}
-
-func (r *DockyardsWorkloadReconciler) resolveGatewayParentReference(ctx context.Context, ownerCluster *dockyardsv1.Cluster) (gatewayapiv1.ParentReference, error) {
-	return resolveClusterGatewayParentReference(ownerCluster, r.GatewayParentReference)
 }
 
 func (r *DockyardsWorkloadReconciler) SetupWithManager(mgr ctrl.Manager) error {
