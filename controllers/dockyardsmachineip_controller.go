@@ -270,7 +270,9 @@ func (r *DockyardsMachineIPReconciler) Reconcile(ctx context.Context, req ctrl.R
 			return ctrl.Result{}, fmt.Errorf("%w (also failed to update IPAM claim status: %v)", err, statusErr)
 		}
 		if retry {
-			logger.Error(err, "retrying external IP repair", "machine", latestMachine.Name)
+			// Expected while a node reboots or an update is pending, so this is not an
+			// error. Permanent failures are returned below and logged as errors.
+			logger.Info("retrying external IP repair", "machine", latestMachine.Name, "reason", err.Error())
 
 			if result.RequeueAfter == 0 {
 				result.RequeueAfter = externalIPRetryInterval
