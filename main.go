@@ -1,4 +1,5 @@
 // Copyright 2025 Sudo Sweden AB
+
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -306,7 +307,7 @@ func doEnableReconcilers(ctx context.Context, mgr manager.Manager, dockyardsConf
 		os.Exit(1)
 	}
 
-	err = (&controllers.DockyardsMachineIPReconciler{
+	err = (&controllers.ClusterAPIMachineReconciler{
 		Client: mgr.GetClient(),
 	}).SetupWithManager(mgr)
 	if err != nil {
