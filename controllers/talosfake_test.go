@@ -155,6 +155,9 @@ type fakeTalosNode struct {
 	applyRequests []*machineapi.ApplyConfigurationRequest
 	applyErr      error
 	applyDelay    time.Duration
+	// failAfterApply is returned after the configuration has been applied, like
+	// an answer that was lost on its way back.
+	failAfterApply error
 }
 
 // startFakeTalosNode starts a node whose active configuration is initialConfig.
@@ -275,6 +278,15 @@ func (n *fakeTalosNode) failApply(err error) {
 	n.applyErr = err
 }
 
+// loseApplyAnswer makes ApplyConfiguration apply the configuration and then fail
+// with err, so the caller cannot tell the node did what it asked.
+func (n *fakeTalosNode) loseApplyAnswer(err error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	n.failAfterApply = err
+}
+
 // delayApply makes ApplyConfiguration take d before answering, unless the
 // caller gives up first.
 func (n *fakeTalosNode) delayApply(d time.Duration) {
@@ -295,7 +307,7 @@ func (n *fakeTalosNode) applied() []*machineapi.ApplyConfigurationRequest {
 func (n *fakeTalosNode) ApplyConfiguration(ctx context.Context, request *machineapi.ApplyConfigurationRequest) (*machineapi.ApplyConfigurationResponse, error) {
 	n.mu.Lock()
 	n.applyRequests = append(n.applyRequests, &machineapi.ApplyConfigurationRequest{Data: append([]byte(nil), request.GetData()...), Mode: request.GetMode()})
-	applyErr, applyDelay := n.applyErr, n.applyDelay
+	applyErr, applyDelay, failAfterApply := n.applyErr, n.applyDelay, n.failAfterApply
 	n.mu.Unlock()
 
 	if applyDelay > 0 {
@@ -312,6 +324,10 @@ func (n *fakeTalosNode) ApplyConfiguration(ctx context.Context, request *machine
 
 	if err := n.replaceActiveConfig(ctx, request.GetData()); err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
+
+	if failAfterApply != nil {
+		return nil, failAfterApply
 	}
 
 	return &machineapi.ApplyConfigurationResponse{Messages: []*machineapi.ApplyConfiguration{{}}}, nil
