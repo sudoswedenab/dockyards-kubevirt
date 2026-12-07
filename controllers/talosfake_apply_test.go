@@ -52,6 +52,11 @@ type machineIPFixture struct {
 	machine    *clusterv1.Machine
 	claim      *dockyardskubevirtv1.DockyardsIPAMClaim
 	secret     *corev1.Secret
+
+	// talosConfig is the machine's TalosConfig and credentials is the cluster's
+	// talosconfig Secret.
+	talosConfig *bootstrapv1.TalosConfig
+	credentials *corev1.Secret
 }
 
 // newMachineIPFixture creates a control plane machine that is running on a fake
@@ -133,6 +138,9 @@ func newMachineIPFixture(t *testing.T) *machineIPFixture {
 		machine:    capiMachine,
 		claim:      claim,
 		secret:     secret,
+
+		talosConfig: talosConfig,
+		credentials: credentials,
 	}
 }
 
