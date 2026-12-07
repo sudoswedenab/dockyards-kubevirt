@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/netip"
 	"slices"
 	"strings"
@@ -35,6 +36,8 @@ import (
 	configres "github.com/siderolabs/talos/pkg/machinery/resources/config"
 	dockyardsv1 "github.com/sudoswedenab/dockyards-backend/api/v1alpha3"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"gopkg.in/yaml.v3"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -53,7 +56,15 @@ const (
 	defaultExternalNodeInterface = "eth1"
 	controlPlaneReserveSurge     = 1
 	externalIPRepairInterval     = 5 * time.Second
-	externalIPTalosTimeout       = 10 * time.Second
+	externalIPRetryInterval      = 10 * time.Second
+	// externalIPTalosTimeout bounds creating the Talos client and reading the
+	// active configuration. It is short so an unreachable node fails fast and
+	// does not block the reconciler, which handles one Machine at a time.
+	externalIPTalosTimeout = 10 * time.Second
+	// externalIPTalosApplyTimeout bounds ApplyConfiguration, which can take
+	// longer on a loaded node. Applying is idempotent, so a timeout is safe to
+	// retry: the next pass reads the active configuration and sees the result.
+	externalIPTalosApplyTimeout = 30 * time.Second
 
 	ipamClaimNameSuffix = "-external-node-ip"
 
@@ -245,21 +256,76 @@ func (r *DockyardsMachineIPReconciler) Reconcile(ctx context.Context, req ctrl.R
 
 	result, err := r.applyInPlaceConfiguration(ctx, latestMachine, &talosConfig, bootstrapDataSecret, claim, updatedBootstrapData, config.Interface, desiredAddress, clusterKey)
 	if err != nil {
+		// Transient Talos API errors are always retried. While a CAPI update is
+		// pending (RequeueAfter is set) every error is retried, since the node
+		// configuration is expected to change underneath us.
+		var transientErr *transientTalosError
+		retry := errors.As(err, &transientErr) || result.RequeueAfter > 0
+
 		phase, reason := ipamClaimPhaseFailed, "ConfigurationApplyFailed"
-		if result.RequeueAfter > 0 {
+		if retry {
 			phase, reason = ipamClaimPhasePending, "RetryingIPConfiguration"
 		}
 		if statusErr := r.setClaimStatus(ctx, claim, phase, reason, err.Error()); statusErr != nil {
 			return ctrl.Result{}, fmt.Errorf("%w (also failed to update IPAM claim status: %v)", err, statusErr)
 		}
-		if result.RequeueAfter > 0 {
-			logger.Error(err, "retrying external IP repair during CAPI update", "machine", latestMachine.Name)
+		if retry {
+			logger.Error(err, "retrying external IP repair", "machine", latestMachine.Name)
+
+			if result.RequeueAfter == 0 {
+				result.RequeueAfter = externalIPRetryInterval
+			}
 
 			return result, nil
 		}
 	}
 
 	return result, err
+}
+
+// transientTalosError marks an error from the Talos API that is expected to
+// resolve by itself, such as an unreachable or restarting node.
+type transientTalosError struct {
+	err error
+}
+
+func (e *transientTalosError) Error() string {
+	return e.err.Error()
+}
+
+func (e *transientTalosError) Unwrap() error {
+	return e.err
+}
+
+func isTransientTalosError(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+
+	if s, ok := status.FromError(err); ok {
+		switch s.Code() {
+		case codes.Unavailable, codes.DeadlineExceeded:
+			return true
+		}
+	}
+
+	var netErr net.Error
+
+	return errors.As(err, &netErr)
+}
+
+// wrapTalosError marks err as transient when it is a retryable Talos API
+// error and otherwise returns it unchanged.
+func wrapTalosError(err error) error {
+	if isTransientTalosError(err) {
+		return &transientTalosError{err: err}
+	}
+
+	return err
 }
 
 func (r *DockyardsMachineIPReconciler) apiReader() client.Reader {
@@ -354,13 +420,13 @@ func (r *DockyardsMachineIPReconciler) applyInPlaceConfiguration(
 	defer cancel()
 	node, err := factory(talosCtx, endpoints, talosConfigData)
 	if err != nil {
-		return result, fmt.Errorf("create Talos API client for machine %s/%s: %w", latestMachine.Namespace, latestMachine.Name, err)
+		return result, wrapTalosError(fmt.Errorf("create Talos API client for machine %s/%s: %w", latestMachine.Namespace, latestMachine.Name, err))
 	}
 	defer node.Close() // best effort; ApplyConfiguration's result is authoritative
 
 	activeConfig, err := node.ActiveMachineConfiguration(talosCtx)
 	if err != nil {
-		return result, fmt.Errorf("read active Talos configuration from machine %s/%s: %w", latestMachine.Namespace, latestMachine.Name, err)
+		return result, wrapTalosError(fmt.Errorf("read active Talos configuration from machine %s/%s: %w", latestMachine.Namespace, latestMachine.Name, err))
 	}
 
 	updatedActiveConfig, changed, err := upsertLinkConfigInMachineConfig(activeConfig, interfaceName, addressWithPrefix)
@@ -372,11 +438,14 @@ func (r *DockyardsMachineIPReconciler) applyInPlaceConfiguration(
 		if err := r.setClaimStatus(ctx, claim, ipamClaimPhasePending, "ApplyingConfiguration", fmt.Sprintf("applying address %s to the running machine", addressWithPrefix)); err != nil {
 			return ctrl.Result{}, err
 		}
-		if _, err := node.ApplyConfiguration(talosCtx, &machineapi.ApplyConfigurationRequest{
+		applyCtx, applyCancel := context.WithTimeout(ctx, externalIPTalosApplyTimeout)
+		defer applyCancel()
+
+		if _, err := node.ApplyConfiguration(applyCtx, &machineapi.ApplyConfigurationRequest{
 			Data: updatedActiveConfig,
 			Mode: machineapi.ApplyConfigurationRequest_NO_REBOOT,
 		}); err != nil {
-			return result, fmt.Errorf("apply in-place Talos configuration to machine %s/%s: %w", latestMachine.Namespace, latestMachine.Name, err)
+			return result, wrapTalosError(fmt.Errorf("apply in-place Talos configuration to machine %s/%s: %w", latestMachine.Namespace, latestMachine.Name, err))
 		}
 		ctrl.LoggerFrom(ctx).Info("restored external node IP", "machine", latestMachine.Name, "interface", interfaceName, "address", addressWithPrefix)
 	}

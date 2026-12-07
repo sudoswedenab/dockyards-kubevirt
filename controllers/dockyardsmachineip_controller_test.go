@@ -17,6 +17,8 @@ package controllers
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"net/netip"
 	"reflect"
 	"strings"
@@ -29,6 +31,8 @@ import (
 	dockyardsv1 "github.com/sudoswedenab/dockyards-backend/api/v1alpha3"
 	dockyardskubevirtv1 "github.com/sudoswedenab/dockyards-kubevirt/api/v1alpha1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -819,5 +823,138 @@ func TestApplyInPlaceConfigurationApplyFailureDoesNotStoreHash(t *testing.T) {
 	}
 	if storedClaim.Status.AppliedConfigHash != "" {
 		t.Fatalf("failed apply must not be recorded as successful: %q", storedClaim.Status.AppliedConfigHash)
+	}
+}
+
+func TestIsTransientTalosError(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		err      error
+		expected bool
+	}{
+		"nil":                 {err: nil, expected: false},
+		"unavailable":         {err: status.Error(codes.Unavailable, "connection refused"), expected: true},
+		"wrapped unavail":     {err: fmt.Errorf("read config: %w", status.Error(codes.Unavailable, "x")), expected: true},
+		"grpc deadline":       {err: status.Error(codes.DeadlineExceeded, "x"), expected: true},
+		"context deadline":    {err: fmt.Errorf("apply: %w", context.DeadlineExceeded), expected: true},
+		"network error":       {err: &net.OpError{Op: "dial", Err: errors.New("refused")}, expected: true},
+		"invalid argument":    {err: status.Error(codes.InvalidArgument, "bad config"), expected: false},
+		"failed precondition": {err: status.Error(codes.FailedPrecondition, "x"), expected: false},
+		"plain error":         {err: errors.New("parse talosconfig: bad"), expected: false},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if actual := isTransientTalosError(tc.err); actual != tc.expected {
+				t.Fatalf("expected %t, got %t", tc.expected, actual)
+			}
+		})
+	}
+}
+
+func TestMachineIPReconcileClassifiesTalosErrorsOutsideUpdate(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		failure           string
+		err               error
+		expectedPhase     string
+		expectedReason    string
+		expectedRetry     bool
+		expectedReturnErr bool
+	}{
+		"connect unavailable": {failure: "connect", err: status.Error(codes.Unavailable, "node unreachable"), expectedPhase: ipamClaimPhasePending, expectedReason: "RetryingIPConfiguration", expectedRetry: true},
+		"read deadline":       {failure: "read", err: fmt.Errorf("slow: %w", context.DeadlineExceeded), expectedPhase: ipamClaimPhasePending, expectedReason: "RetryingIPConfiguration", expectedRetry: true},
+		"apply unavailable":   {failure: "apply", err: status.Error(codes.Unavailable, "node rebooting"), expectedPhase: ipamClaimPhasePending, expectedReason: "RetryingIPConfiguration", expectedRetry: true},
+		"apply invalid":       {failure: "apply", err: status.Error(codes.InvalidArgument, "bad config"), expectedPhase: ipamClaimPhaseFailed, expectedReason: "ConfigurationApplyFailed", expectedReturnErr: true},
+		"connect permanent":   {failure: "connect", err: errors.New("parse talosconfig: bad"), expectedPhase: ipamClaimPhaseFailed, expectedReason: "ConfigurationApplyFailed", expectedReturnErr: true},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			machine := &clusterv1.Machine{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "machine-a", Namespace: "default", UID: "machine-uid",
+					Labels: map[string]string{clusterv1.MachineControlPlaneLabel: ""},
+				},
+				Spec: clusterv1.MachineSpec{
+					ClusterName: "cluster-a",
+					Bootstrap: clusterv1.Bootstrap{ConfigRef: clusterv1.ContractVersionedObjectReference{
+						APIGroup: bootstrapv1.GroupVersion.Group, Kind: "TalosConfig", Name: "machine-a-config",
+					}},
+				},
+				Status: clusterv1.MachineStatus{
+					NodeRef:   clusterv1.MachineNodeReference{Name: "machine-a"},
+					Addresses: []clusterv1.MachineAddress{{Type: clusterv1.MachineInternalIP, Address: "192.168.1.10"}},
+				},
+			}
+			cluster := &dockyardsv1.Cluster{
+				ObjectMeta: metav1.ObjectMeta{Name: "cluster-a", Namespace: "default"},
+				Spec: dockyardsv1.ClusterSpec{Advanced: dockyardsv1.ClusterAdvancedOptions{Kubevirt: dockyardsv1.ClusterKubevirtOptions{Talos: dockyardsv1.ClusterTalosOptions{
+					ExternalNodeInterface: "eth1", ExternalNodeIPv4Subnet: "10.71.22.160/27",
+				}}}},
+			}
+			capiCluster := &clusterv1.Cluster{
+				ObjectMeta: metav1.ObjectMeta{Name: "cluster-a", Namespace: "default"},
+				Spec: clusterv1.ClusterSpec{ControlPlaneRef: clusterv1.ContractVersionedObjectReference{
+					APIGroup: controlplanev1.GroupVersion.Group, Kind: "TalosControlPlane", Name: "controlplane-a",
+				}},
+			}
+			controlPlane := &controlplanev1.TalosControlPlane{
+				ObjectMeta: metav1.ObjectMeta{Name: "controlplane-a", Namespace: "default"},
+				Spec:       controlplanev1.TalosControlPlaneSpec{Replicas: ptr.To[int32](3)},
+			}
+			talosConfig := &bootstrapv1.TalosConfig{
+				ObjectMeta: metav1.ObjectMeta{Name: "machine-a-config", Namespace: "default"},
+				Status:     bootstrapv1.TalosConfigStatus{DataSecretName: ptr.To("machine-a-bootstrap-data")},
+			}
+			secret := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: "machine-a-bootstrap-data", Namespace: "default"},
+				Data:       map[string][]byte{"value": []byte("version: v1alpha1\n")},
+			}
+			claim := &dockyardskubevirtv1.DockyardsIPAMClaim{
+				ObjectMeta: metav1.ObjectMeta{Name: machineIPAMClaimName(machine.Name), Namespace: machine.Namespace, OwnerReferences: []metav1.OwnerReference{machineOwnerReference(machine)}},
+				Spec: dockyardskubevirtv1.DockyardsIPAMClaimSpec{
+					ClusterName: "cluster-a", MachineName: machine.Name, Address: "10.71.22.164", Subnet: "10.71.22.160/27", Interface: "eth1", ControlPlane: true,
+				},
+			}
+			credentials := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "cluster-a-talosconfig", Namespace: "default"}, Data: map[string][]byte{"talosconfig": []byte("test config")}}
+			r, apiClient := newInPlaceConfigFixture(t, machine, cluster, capiCluster, controlPlane, talosConfig, secret, claim, credentials)
+
+			switch tc.failure {
+			case "read":
+				apiClient.readErr = tc.err
+			case "apply":
+				apiClient.err = tc.err
+			case "connect":
+				r.newTalosClient = func(context.Context, []string, []byte) (talosMachineClient, error) {
+					return nil, tc.err
+				}
+			}
+
+			result, err := r.Reconcile(t.Context(), ctrl.Request{NamespacedName: client.ObjectKeyFromObject(machine)})
+			if tc.expectedReturnErr {
+				if err == nil || result.RequeueAfter != 0 {
+					t.Fatalf("expected the error to be returned without a requeue, got result=%v err=%v", result, err)
+				}
+			} else if err != nil || result.RequeueAfter != externalIPRetryInterval {
+				t.Fatalf("expected a retry after %s without an error, got result=%v err=%v", externalIPRetryInterval, result, err)
+			}
+
+			if err := r.Get(t.Context(), client.ObjectKeyFromObject(claim), claim); err != nil {
+				t.Fatal(err)
+			}
+			if claim.Status.Phase != tc.expectedPhase || claim.Status.Reason != tc.expectedReason {
+				t.Fatalf("expected %s/%s, got %s/%s", tc.expectedPhase, tc.expectedReason, claim.Status.Phase, claim.Status.Reason)
+			}
+			if claim.Status.AppliedConfigHash != "" {
+				t.Fatalf("a failed apply must not record a config hash: %q", claim.Status.AppliedConfigHash)
+			}
+		})
 	}
 }
