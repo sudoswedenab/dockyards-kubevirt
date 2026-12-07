@@ -66,11 +66,11 @@ var (
 // +kubebuilder:rbac:groups=kubevirt.dockyards.io,resources=ipamclaims,verbs=create;get;list;patch;update;watch
 // +kubebuilder:rbac:groups=kubevirt.dockyards.io,resources=ipamclaims/status,verbs=get;patch;update
 
-type DockyardsMachineIPReconciler struct {
+type ClusterAPIMachineReconciler struct {
 	client.Client
 }
 
-func (r *DockyardsMachineIPReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+func (r *ClusterAPIMachineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	logger := ctrl.LoggerFrom(ctx)
 
 	var machine clusterv1.Machine
@@ -209,7 +209,7 @@ func (r *DockyardsMachineIPReconciler) Reconcile(ctx context.Context, req ctrl.R
 	return ctrl.Result{}, nil
 }
 
-func (r *DockyardsMachineIPReconciler) reconcileLatePatchMachine(ctx context.Context, machine *clusterv1.Machine, clusterName string, isControlPlane bool) error {
+func (r *ClusterAPIMachineReconciler) reconcileLatePatchMachine(ctx context.Context, machine *clusterv1.Machine, clusterName string, isControlPlane bool) error {
 	deletingRoleMachine, err := r.hasDeletingMachineInRole(ctx, machine.Namespace, clusterName, isControlPlane, machine.Name)
 	if err != nil {
 		return err
@@ -222,7 +222,7 @@ func (r *DockyardsMachineIPReconciler) reconcileLatePatchMachine(ctx context.Con
 	return r.Delete(ctx, machine)
 }
 
-func (r *DockyardsMachineIPReconciler) hasDeletingMachineInRole(ctx context.Context, namespace, clusterName string, isControlPlane bool, exceptName string) (bool, error) {
+func (r *ClusterAPIMachineReconciler) hasDeletingMachineInRole(ctx context.Context, namespace, clusterName string, isControlPlane bool, exceptName string) (bool, error) {
 	var machineList clusterv1.MachineList
 
 	err := r.List(
@@ -253,7 +253,7 @@ func (r *DockyardsMachineIPReconciler) hasDeletingMachineInRole(ctx context.Cont
 	return false, nil
 }
 
-func (r *DockyardsMachineIPReconciler) getExternalNodeConfig(cluster *dockyardsv1.Cluster) (*externalNodeConfig, error) {
+func (r *ClusterAPIMachineReconciler) getExternalNodeConfig(cluster *dockyardsv1.Cluster) (*externalNodeConfig, error) {
 	subnetRaw := cluster.Spec.Advanced.Kubevirt.Talos.ExternalNodeIPv4Subnet
 	if subnetRaw == "" {
 		return nil, nil
@@ -277,7 +277,7 @@ func (r *DockyardsMachineIPReconciler) getExternalNodeConfig(cluster *dockyardsv
 	return &externalNodeConfig{Subnet: subnet.Masked(), Interface: interfaceName}, nil
 }
 
-func (r *DockyardsMachineIPReconciler) desiredControlPlaneReplicas(ctx context.Context, clusterKey types.NamespacedName) (int, error) {
+func (r *ClusterAPIMachineReconciler) desiredControlPlaneReplicas(ctx context.Context, clusterKey types.NamespacedName) (int, error) {
 	cluster := &clusterv1.Cluster{}
 	if err := r.Get(ctx, clusterKey, cluster); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -333,7 +333,7 @@ func (r *DockyardsMachineIPReconciler) desiredControlPlaneReplicas(ctx context.C
 	return replicas, nil
 }
 
-func (r *DockyardsMachineIPReconciler) ensureDockyardsIPAMClaim(
+func (r *ClusterAPIMachineReconciler) ensureDockyardsIPAMClaim(
 	ctx context.Context,
 	machine *clusterv1.Machine,
 	clusterName,
@@ -415,7 +415,7 @@ func (r *DockyardsMachineIPReconciler) ensureDockyardsIPAMClaim(
 	return claim, nil
 }
 
-func (r *DockyardsMachineIPReconciler) ensureClaimAddress(ctx context.Context, claim *dockyardskubevirtv1.DockyardsIPAMClaim, subnet ipRange) (netip.Addr, error) {
+func (r *ClusterAPIMachineReconciler) ensureClaimAddress(ctx context.Context, claim *dockyardskubevirtv1.DockyardsIPAMClaim, subnet ipRange) (netip.Addr, error) {
 	if claim.Spec.Address != "" {
 		ip, err := netip.ParseAddr(claim.Spec.Address)
 		if err != nil {
@@ -444,7 +444,7 @@ func (r *DockyardsMachineIPReconciler) ensureClaimAddress(ctx context.Context, c
 	return ip, nil
 }
 
-func (r *DockyardsMachineIPReconciler) setClaimStatus(
+func (r *ClusterAPIMachineReconciler) setClaimStatus(
 	ctx context.Context,
 	claim *dockyardskubevirtv1.DockyardsIPAMClaim,
 	phase,
@@ -468,7 +468,7 @@ func (r *DockyardsMachineIPReconciler) setClaimStatus(
 	return r.Status().Patch(ctx, claim, patch)
 }
 
-func (r *DockyardsMachineIPReconciler) allocateClaimAddress(
+func (r *ClusterAPIMachineReconciler) allocateClaimAddress(
 	ctx context.Context,
 	namespace,
 	exceptClaimName,
@@ -531,7 +531,7 @@ func nextAvailableIP(controlPlane bool, inUse map[netip.Addr]struct{}, subnet ip
 	return netip.Addr{}, errNoWorkerIPsAvailable
 }
 
-func (r *DockyardsMachineIPReconciler) dockyardsClusterToMachines(ctx context.Context, obj client.Object) []ctrl.Request {
+func (r *ClusterAPIMachineReconciler) dockyardsClusterToMachines(ctx context.Context, obj client.Object) []ctrl.Request {
 	cluster, ok := obj.(*dockyardsv1.Cluster)
 	if !ok {
 		return nil
@@ -557,7 +557,7 @@ func (r *DockyardsMachineIPReconciler) dockyardsClusterToMachines(ctx context.Co
 	return requests
 }
 
-func (r *DockyardsMachineIPReconciler) SetupWithManager(m ctrl.Manager) error {
+func (r *ClusterAPIMachineReconciler) SetupWithManager(m ctrl.Manager) error {
 	scheme := m.GetScheme()
 
 	_ = bootstrapv1.AddToScheme(scheme)
