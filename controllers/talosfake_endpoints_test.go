@@ -24,9 +24,13 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 )
 
-// closedAddress returns a host:port that nothing listens on, like an address the
-// node has lost.
-func closedAddress(t *testing.T) string {
+// deadAddress returns a host:port that nothing serves, like an address the node
+// has lost: connections are accepted and dropped at once.
+//
+// The port stays held until the test ends. Releasing it and handing out the
+// number would let another test's fake node take it over, so the "lost" address
+// could turn out to be a live node that a parallel test stops at any moment.
+func deadAddress(t *testing.T) string {
 	t.Helper()
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -34,12 +38,20 @@ func closedAddress(t *testing.T) string {
 		t.Fatal(err)
 	}
 
-	address := listener.Addr().String()
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
+	t.Cleanup(func() { _ = listener.Close() })
 
-	return address
+	go func() {
+		for {
+			connection, err := listener.Accept()
+			if err != nil {
+				return
+			}
+
+			_ = connection.Close()
+		}
+	}()
+
+	return listener.Addr().String()
 }
 
 // TestProductionTalosClientReachesTheNodeThroughItsRemainingAddress covers the
@@ -53,16 +65,16 @@ func TestProductionTalosClientReachesTheNodeThroughItsRemainingAddress(t *testin
 	node := startFakeTalosNode(t, generateTalosMachineConfig(t, machine.TypeControlPlane))
 	talosConfig := talosTestConfig(t)
 
-	lost := closedAddress(t)
+	lost := deadAddress(t)
 
 	tests := map[string][]string{
 		"lost address first":          {lost, node.address},
 		"lost address last":           {node.address, lost},
-		"several lost addresses":      {lost, closedAddress(t), node.address},
-		"lost address in the middle":  {closedAddress(t), node.address, lost},
+		"several lost addresses":      {lost, deadAddress(t), node.address},
+		"lost address in the middle":  {deadAddress(t), node.address, lost},
 		"only the remaining address":  {node.address},
 		"remaining address repeated":  {node.address, node.address},
-		"lost address between others": {lost, node.address, closedAddress(t)},
+		"lost address between others": {lost, node.address, deadAddress(t)},
 	}
 
 	for name, endpoints := range tests {
@@ -106,7 +118,7 @@ func TestProductionTalosClientWithOnlyLostAddressesFailsAsTransient(t *testing.T
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 
-	talosClient, err := newTalosMachineClient(ctx, []string{closedAddress(t), closedAddress(t)}, talosTestConfig(t))
+	talosClient, err := newTalosMachineClient(ctx, []string{deadAddress(t), deadAddress(t)}, talosTestConfig(t))
 	if err != nil {
 		t.Fatalf("create client: %v", err)
 	}

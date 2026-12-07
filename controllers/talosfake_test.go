@@ -151,6 +151,9 @@ type fakeTalosNode struct {
 	server *grpc.Server
 	state  state.State
 
+	// configMu serializes replacing the active configuration.
+	configMu sync.Mutex
+
 	mu            sync.Mutex
 	applyRequests []*machineapi.ApplyConfigurationRequest
 	applyErr      error
@@ -245,12 +248,24 @@ func (n *fakeTalosNode) replaceActiveConfig(ctx context.Context, data []byte) er
 		return err
 	}
 
-	err = n.state.Destroy(ctx, resource.NewMetadata(configres.NamespaceName, configres.MachineConfigType, configres.ActiveID, resource.VersionUndefined))
-	if err != nil && !state.IsNotFoundError(err) {
+	// Applies are serialized, as they are on a real node, and the configuration is
+	// replaced in one step so that a concurrent read never finds it missing.
+	n.configMu.Lock()
+	defer n.configMu.Unlock()
+
+	next := configres.NewMachineConfig(provider)
+
+	current, err := n.state.Get(ctx, next.Metadata())
+	if state.IsNotFoundError(err) {
+		return n.state.Create(ctx, next)
+	}
+	if err != nil {
 		return err
 	}
 
-	return n.state.Create(ctx, configres.NewMachineConfig(provider))
+	next.Metadata().SetVersion(current.Metadata().Version())
+
+	return n.state.Update(ctx, next)
 }
 
 // activeConfig returns the configuration the node is currently running.
