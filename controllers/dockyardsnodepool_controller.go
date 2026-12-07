@@ -1237,11 +1237,15 @@ func (r *DockyardsNodePoolReconciler) reconcileTalosConfigTemplate(ctx context.C
 
 	desiredSpec, err := r.desiredWorkerTalosConfigSpec(ctx, dockyardsNodePool, dockyardsCluster)
 	if err != nil {
+		conditions.MarkFalse(dockyardsNodePool, TalosConfigTemplateReconciledCondition, ErrorReconcilingReason, "%s", err)
+
 		return ctrl.Result{}, "", err
 	}
 
 	talosConfigTemplateName, operationResult, err := r.reconcileWorkerTalosConfigTemplate(ctx, dockyardsNodePool, desiredSpec)
 	if err != nil {
+		conditions.MarkFalse(dockyardsNodePool, TalosConfigTemplateReconciledCondition, ErrorReconcilingReason, "%s", err)
+
 		return ctrl.Result{}, "", err
 	}
 

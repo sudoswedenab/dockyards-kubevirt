@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fluxcd/pkg/runtime/conditions"
 	"github.com/go-logr/logr"
 	"github.com/google/go-cmp/cmp"
 	networkv1 "github.com/k8snetworkplumbingwg/network-attachment-definition-client/pkg/apis/k8s.cni.cncf.io/v1"
@@ -244,6 +245,38 @@ func TestResolveTalosVersionFromAnnotation(t *testing.T) {
 			t.Fatalf("expected error to identify annotation %q, got %v", AnnotationTalosVersion, err)
 		}
 	})
+}
+
+func TestReconcileTalosConfigTemplateMarksConditionFalseOnInvalidAnnotation(t *testing.T) {
+	t.Parallel()
+
+	for name, annotations := range map[string]map[string]string{
+		"invalid talos version":   {AnnotationTalosVersion: "banana"},
+		"invalid installer image": {AnnotationUpgradeInstallerImage: "factory.talos.dev/installer:latest"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			// Validation fails before any API access, so no client is needed.
+			reconciler := DockyardsNodePoolReconciler{TalosVersionDefault: "v1.12"}
+			nodePool := &dockyardsv1.NodePool{ObjectMeta: metav1.ObjectMeta{Name: "test", Namespace: "testing"}}
+			cluster := &dockyardsv1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "test", Namespace: "testing", Annotations: annotations}}
+
+			_, _, err := reconciler.reconcileTalosConfigTemplate(t.Context(), nodePool, cluster)
+			if err == nil {
+				t.Fatal("expected an error for the invalid annotation")
+			}
+
+			if !conditions.IsFalse(nodePool, TalosConfigTemplateReconciledCondition) {
+				t.Fatalf("expected %s to be False, got %v", TalosConfigTemplateReconciledCondition, nodePool.Status.Conditions)
+			}
+
+			condition := conditions.Get(nodePool, TalosConfigTemplateReconciledCondition)
+			if condition == nil || condition.Reason != ErrorReconcilingReason || condition.Message != err.Error() {
+				t.Fatalf("expected reason %q and message %q, got %+v", ErrorReconcilingReason, err.Error(), condition)
+			}
+		})
+	}
 }
 
 func TestResolveUpgradeInstallerImage(t *testing.T) {
