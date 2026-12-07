@@ -59,7 +59,13 @@ func (f *machineIPFixture) bootstrapResourceVersion(t *testing.T) string {
 func TestMachineIPReconcileAfterTheNodeAppliedButTheAnswerWasLost(t *testing.T) {
 	t.Parallel()
 
-	f := newMachineIPFixture(t)
+	forEachMachineIPRole(t, testMachineIPReconcileAfterTheNodeAppliedButTheAnswerWasLost)
+}
+
+func testMachineIPReconcileAfterTheNodeAppliedButTheAnswerWasLost(t *testing.T, role machineIPRole) {
+	t.Helper()
+
+	f := newMachineIPFixtureFor(t, role)
 	f.node.loseApplyAnswer(status.Error(codes.DeadlineExceeded, "the answer never arrived"))
 
 	result, err := f.reconcile(t.Context(), t)
@@ -97,7 +103,13 @@ func TestMachineIPReconcileAfterTheNodeAppliedButTheAnswerWasLost(t *testing.T) 
 func TestMachineIPReconcileWhenRecordingTheResultFails(t *testing.T) {
 	t.Parallel()
 
-	f := newMachineIPFixture(t)
+	forEachMachineIPRole(t, testMachineIPReconcileWhenRecordingTheResultFails)
+}
+
+func testMachineIPReconcileWhenRecordingTheResultFails(t *testing.T, role machineIPRole) {
+	t.Helper()
+
+	f := newMachineIPFixtureFor(t, role)
 
 	base, ok := f.reconciler.Client.(client.WithWatch)
 	if !ok {
@@ -148,7 +160,13 @@ func TestMachineIPReconcileWhenRecordingTheResultFails(t *testing.T) {
 func TestMachineIPReconcileAfterTheNodeWasUnreachable(t *testing.T) {
 	t.Parallel()
 
-	f := newMachineIPFixture(t)
+	forEachMachineIPRole(t, testMachineIPReconcileAfterTheNodeWasUnreachable)
+}
+
+func testMachineIPReconcileAfterTheNodeWasUnreachable(t *testing.T, role machineIPRole) {
+	t.Helper()
+
+	f := newMachineIPFixtureFor(t, role)
 	f.node.failApply(status.Error(codes.Unavailable, "the node is rebooting"))
 
 	if result, err := f.reconcile(t.Context(), t); err != nil || result.RequeueAfter != externalIPRetryInterval {

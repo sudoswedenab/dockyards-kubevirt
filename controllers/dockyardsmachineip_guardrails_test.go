@@ -54,7 +54,7 @@ func (f *machineIPFixture) bootstrapHasAddress(t *testing.T) bool {
 		t.Fatalf("get bootstrap Secret: %v", err)
 	}
 
-	return strings.Contains(string(secret.Data["value"]), "address: "+fakeNodeCIDR)
+	return strings.Contains(string(secret.Data["value"]), "address: "+f.role.cidr())
 }
 
 // TestMachineIPReconcileGuardRails covers the states a machine passes through
@@ -62,6 +62,12 @@ func (f *machineIPFixture) bootstrapHasAddress(t *testing.T) bool {
 // API, and each must leave the claim and the requeue as documented.
 func TestMachineIPReconcileGuardRails(t *testing.T) {
 	t.Parallel()
+
+	forEachMachineIPRole(t, testMachineIPReconcileGuardRails)
+}
+
+func testMachineIPReconcileGuardRails(t *testing.T, role machineIPRole) {
+	t.Helper()
 
 	tests := map[string]struct {
 		mutate func(*testing.T, *machineIPFixture)
@@ -192,7 +198,7 @@ func TestMachineIPReconcileGuardRails(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			f := newMachineIPFixture(t)
+			f := newMachineIPFixtureFor(t, role)
 			tc.mutate(t, f)
 
 			result, err := f.reconcile(t.Context(), t)
@@ -234,7 +240,13 @@ func TestMachineIPReconcileGuardRails(t *testing.T) {
 func TestApplyInPlaceConfigurationLeavesDeletingMachineAlone(t *testing.T) {
 	t.Parallel()
 
-	f := newMachineIPFixture(t)
+	forEachMachineIPRole(t, testApplyInPlaceConfigurationLeavesDeletingMachineAlone)
+}
+
+func testApplyInPlaceConfigurationLeavesDeletingMachineAlone(t *testing.T, role machineIPRole) {
+	t.Helper()
+
+	f := newMachineIPFixtureFor(t, role)
 
 	mutateObject(t, f, f.machine, func(m *clusterv1.Machine) { m.Finalizers = []string{"test.dockyards.io/finalizer"} })
 
@@ -244,7 +256,7 @@ func TestApplyInPlaceConfigurationLeavesDeletingMachineAlone(t *testing.T) {
 
 	result, err := f.reconciler.applyInPlaceConfiguration(
 		t.Context(), f.machine, f.talosConfig, f.secret, f.claim, f.secret.Data["value"],
-		fakeNodeInterface, fakeNodeCIDR, types.NamespacedName{Namespace: "default", Name: "cluster-a"},
+		fakeNodeInterface, role.cidr(), types.NamespacedName{Namespace: "default", Name: "cluster-a"},
 	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

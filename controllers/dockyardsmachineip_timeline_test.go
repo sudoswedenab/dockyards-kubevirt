@@ -17,12 +17,12 @@ package controllers
 import (
 	"context"
 	"fmt"
+	"net/netip"
 	"strings"
 	"sync"
 	"testing"
 
 	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1alpha3"
-	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	dockyardskubevirtv1 "github.com/sudoswedenab/dockyards-kubevirt/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -198,8 +198,14 @@ func (f *machineIPFixture) bootstrapHash(t *testing.T) string {
 func TestMachineIPRepairThroughAnInPlaceUpdate(t *testing.T) {
 	t.Parallel()
 
-	f := newMachineIPFixture(t)
-	rendered := generateTalosMachineConfig(t, machine.TypeControlPlane)
+	forEachMachineIPRole(t, testMachineIPRepairThroughAnInPlaceUpdate)
+}
+
+func testMachineIPRepairThroughAnInPlaceUpdate(t *testing.T, role machineIPRole) {
+	t.Helper()
+
+	f := newMachineIPFixtureFor(t, role)
+	rendered := generateTalosMachineConfig(t, role.machineType)
 
 	reconcile := func(step string) {
 		t.Helper()
@@ -224,7 +230,7 @@ func TestMachineIPRepairThroughAnInPlaceUpdate(t *testing.T) {
 	f.setUpdateInProgress(t, true)
 	reconcile("update starts")
 
-	if !f.nodeHasAddress(t, fakeNodeCIDR) || len(f.node.applied()) != 1 {
+	if !f.nodeHasAddress(t, role.cidr()) || len(f.node.applied()) != 1 {
 		t.Fatalf("expected the address to be restored with one apply, applies=%d", len(f.node.applied()))
 	}
 	firstHash := f.storedClaim(t).Status.AppliedConfigHash
@@ -236,14 +242,14 @@ func TestMachineIPRepairThroughAnInPlaceUpdate(t *testing.T) {
 	f.cabptRegeneratesBootstrapData(t, "cabpt-hash-2", rendered)
 	f.node.setActiveConfig(t, rendered)
 
-	if f.nodeHasAddress(t, fakeNodeCIDR) {
+	if f.nodeHasAddress(t, role.cidr()) {
 		t.Fatal("test setup: the regenerated configuration must not have the address")
 	}
 
 	// 3. The next reconcile restores the address everywhere.
 	reconcile("after the first regeneration")
 
-	if !f.nodeHasAddress(t, fakeNodeCIDR) || len(f.node.applied()) != 2 {
+	if !f.nodeHasAddress(t, role.cidr()) || len(f.node.applied()) != 2 {
 		t.Fatalf("expected the address to be restored again, applies=%d", len(f.node.applied()))
 	}
 	if !f.bootstrapHasAddress(t) {
@@ -270,7 +276,7 @@ func TestMachineIPRepairThroughAnInPlaceUpdate(t *testing.T) {
 	f.node.setActiveConfig(t, rendered)
 	reconcile("after the second regeneration")
 
-	if !f.nodeHasAddress(t, fakeNodeCIDR) || len(f.node.applied()) != 3 {
+	if !f.nodeHasAddress(t, role.cidr()) || len(f.node.applied()) != 3 {
 		t.Fatalf("expected a third repair, applies=%d", len(f.node.applied()))
 	}
 	if f.storedClaim(t).Status.AppliedConfigHash == secondHash {
@@ -306,11 +312,17 @@ func (f *machineIPFixture) currentMachine(t *testing.T) *clusterv1.Machine {
 func TestMachineIPReconcileOfAnUpToDateMachineDoesNoWork(t *testing.T) {
 	t.Parallel()
 
+	forEachMachineIPRole(t, testMachineIPReconcileOfAnUpToDateMachineDoesNoWork)
+}
+
+func testMachineIPReconcileOfAnUpToDateMachineDoesNoWork(t *testing.T, role machineIPRole) {
+	t.Helper()
+
 	for name, updating := range map[string]bool{"during an update": true, "outside an update": false} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			f := newMachineIPFixture(t)
+			f := newMachineIPFixtureFor(t, role)
 			f.setUpdateInProgress(t, updating)
 
 			if _, err := f.reconcile(t.Context(), t); err != nil {
@@ -352,16 +364,21 @@ func TestMachineIPReconcileOfAnUpToDateMachineDoesNoWork(t *testing.T) {
 func TestMachineIPReconcileMovesAClaimToANewAddress(t *testing.T) {
 	t.Parallel()
 
-	const (
-		newAddress = "10.71.22.165"
-		newCIDR    = "10.71.22.165/27"
-		unmanaged  = "192.0.2.10/24"
-	)
+	forEachMachineIPRole(t, testMachineIPReconcileMovesAClaimToANewAddress)
+}
 
-	f := newMachineIPFixture(t)
+func testMachineIPReconcileMovesAClaimToANewAddress(t *testing.T, role machineIPRole) {
+	t.Helper()
+
+	newAddress := role.movedAddress
+	newCIDR := role.movedCIDR()
+
+	const unmanaged = "192.0.2.10/24"
+
+	f := newMachineIPFixtureFor(t, role)
 
 	// The node also has an address and a route on the interface that are not ours.
-	rendered := generateTalosMachineConfig(t, machine.TypeControlPlane)
+	rendered := generateTalosMachineConfig(t, role.machineType)
 	own := append(append([]byte(nil), rendered...), []byte(`---
 apiVersion: v1alpha1
 kind: LinkConfig
@@ -378,7 +395,7 @@ routes:
 	if _, err := f.reconcile(t.Context(), t); err != nil {
 		t.Fatalf("first reconcile: %v", err)
 	}
-	if !f.nodeHasAddress(t, fakeNodeCIDR) || !f.nodeHasAddress(t, unmanaged) {
+	if !f.nodeHasAddress(t, role.cidr()) || !f.nodeHasAddress(t, unmanaged) {
 		t.Fatal("expected the node to have both the managed and its own address")
 	}
 	firstHash := f.storedClaim(t).Status.AppliedConfigHash
@@ -393,7 +410,7 @@ routes:
 	if !strings.Contains(active, "address: "+newCIDR) {
 		t.Fatalf("expected the new address on the node:\n%s", active)
 	}
-	if strings.Contains(active, "address: "+fakeNodeCIDR) {
+	if strings.Contains(active, "address: "+role.cidr()) {
 		t.Fatalf("the old managed address must be removed:\n%s", active)
 	}
 	if !strings.Contains(active, "address: "+unmanaged) || !strings.Contains(active, "gateway: 192.0.2.1") {
@@ -401,7 +418,7 @@ routes:
 	}
 
 	bootstrap := string(f.currentBootstrap(t))
-	if !strings.Contains(bootstrap, "address: "+newCIDR) || strings.Contains(bootstrap, "address: "+fakeNodeCIDR) {
+	if !strings.Contains(bootstrap, "address: "+newCIDR) || strings.Contains(bootstrap, "address: "+role.cidr()) {
 		t.Fatalf("expected the bootstrap data to follow the claim:\n%s", bootstrap)
 	}
 	if got := f.storedClaim(t).Status.AppliedConfigHash; got == firstHash || got == "" {
@@ -418,4 +435,54 @@ func (f *machineIPFixture) currentBootstrap(t *testing.T) []byte {
 	}
 
 	return secret.Data["value"]
+}
+
+// TestMachineIPReconcileAllocatesFromTheRolesRangeAndRepairs starts without a
+// claim. The controller must create it for the machine's role, allocate an
+// address from that role's range, and then configure the node with it. Control
+// plane and worker machines draw from separate ranges, so a worker must never get
+// one of the addresses held back for the control plane.
+func TestMachineIPReconcileAllocatesFromTheRolesRangeAndRepairs(t *testing.T) {
+	t.Parallel()
+
+	forEachMachineIPRole(t, testMachineIPReconcileAllocatesFromTheRolesRangeAndRepairs)
+}
+
+func testMachineIPReconcileAllocatesFromTheRolesRangeAndRepairs(t *testing.T, role machineIPRole) {
+	t.Helper()
+
+	f := newMachineIPFixtureFor(t, role)
+
+	if err := f.reconciler.Delete(t.Context(), f.claim); err != nil {
+		t.Fatalf("delete the claim: %v", err)
+	}
+
+	if _, err := f.reconcile(t.Context(), t); err != nil {
+		t.Fatalf("reconcile: %v", err)
+	}
+
+	claim := f.storedClaim(t)
+	if claim.Spec.ControlPlane != role.controlPlane {
+		t.Fatalf("expected the claim to be for a control plane machine: %t, got %t", role.controlPlane, claim.Spec.ControlPlane)
+	}
+
+	address, err := netip.ParseAddr(claim.Spec.Address)
+	if err != nil {
+		t.Fatalf("expected an allocated address, got %q: %v", claim.Spec.Address, err)
+	}
+
+	start, end := netip.MustParseAddr(role.rangeStart), netip.MustParseAddr(role.rangeEnd)
+	if address.Less(start) || end.Less(address) {
+		t.Fatalf("expected an address from %s to %s for a %s machine, got %s", start, end, role.name, address)
+	}
+
+	cidr := claim.Spec.Address + "/27"
+	if !f.nodeHasAddress(t, cidr) {
+		t.Fatalf("expected the node to be configured with %s", cidr)
+	}
+	if !strings.Contains(string(f.currentBootstrap(t)), "address: "+cidr) {
+		t.Fatalf("expected the bootstrap data to hold %s", cidr)
+	}
+
+	f.requireClaimApplied(t)
 }
