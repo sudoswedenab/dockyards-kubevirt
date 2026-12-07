@@ -162,7 +162,7 @@ func (f *nodePoolFixture) templates(t *testing.T) map[string]bootstrapv1.TalosCo
 func (f *nodePoolFixture) desiredSpec(t *testing.T) bootstrapv1.TalosConfigSpec {
 	t.Helper()
 
-	spec, err := f.reconciler.desiredWorkerTalosConfigSpec(t.Context(), f.nodePool, f.cluster)
+	spec, err := f.reconciler.desiredWorkerTalosConfigSpec(f.nodePool, f.cluster)
 	if err != nil {
 		t.Fatalf("desired worker spec: %v", err)
 	}

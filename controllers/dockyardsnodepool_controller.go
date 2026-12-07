@@ -79,12 +79,12 @@ type DockyardsNodePoolReconciler struct {
 	DataVolumeStorageClassName           *string
 	DockyardsConfig                      *dyconfig.ConfigManager
 	TalosClusterDiscoveryServiceEndpoint string
+	TalosVersionDefault                  string
 	ValidNodeIPSubnets                   []string
 	EnableMultus                         bool
 	UseBlockStorage                      bool
 	EnableInPlaceUpdates                 bool
 	NetworkInterfaceMultiQueue           bool
-	TalosVersionDefault                  string
 }
 
 const (
@@ -1189,7 +1189,7 @@ func marshalAuthenticationConfig(authenticationConfig *apiserverv1.Authenticatio
 	return yaml.Marshal(document)
 }
 
-func (r *DockyardsNodePoolReconciler) desiredWorkerTalosConfigSpec(ctx context.Context, dockyardsNodePool *dockyardsv1.NodePool, dockyardsCluster *dockyardsv1.Cluster) (bootstrapv1.TalosConfigSpec, error) {
+func (r *DockyardsNodePoolReconciler) desiredWorkerTalosConfigSpec(dockyardsNodePool *dockyardsv1.NodePool, dockyardsCluster *dockyardsv1.Cluster) (bootstrapv1.TalosConfigSpec, error) {
 	var strategicPatches StrategicPatches
 
 	err := r.addSharedConfigPatches(dockyardsCluster, &strategicPatches)
@@ -1235,7 +1235,7 @@ func (r *DockyardsNodePoolReconciler) desiredWorkerTalosConfigSpec(ctx context.C
 func (r *DockyardsNodePoolReconciler) reconcileTalosConfigTemplate(ctx context.Context, dockyardsNodePool *dockyardsv1.NodePool, dockyardsCluster *dockyardsv1.Cluster) (ctrl.Result, string, error) {
 	logger := ctrl.LoggerFrom(ctx)
 
-	desiredSpec, err := r.desiredWorkerTalosConfigSpec(ctx, dockyardsNodePool, dockyardsCluster)
+	desiredSpec, err := r.desiredWorkerTalosConfigSpec(dockyardsNodePool, dockyardsCluster)
 	if err != nil {
 		conditions.MarkFalse(dockyardsNodePool, TalosConfigTemplateReconciledCondition, ErrorReconcilingReason, "%s", err)
 
@@ -1458,8 +1458,8 @@ func setMachineDeploymentRolloutStrategy(machineDeployment *clusterv1.MachineDep
 	machineDeployment.Spec.Rollout.Strategy = clusterv1.MachineDeploymentRolloutStrategy{
 		Type: clusterv1.RollingUpdateMachineDeploymentStrategyType,
 		RollingUpdate: clusterv1.MachineDeploymentRolloutStrategyRollingUpdate{
-			MaxSurge:       ptr.To(maxSurge),
-			MaxUnavailable: ptr.To(maxUnavailable),
+			MaxSurge:       new(maxSurge),
+			MaxUnavailable: new(maxUnavailable),
 		},
 	}
 }

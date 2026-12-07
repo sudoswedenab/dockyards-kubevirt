@@ -256,33 +256,52 @@ func (r *DockyardsMachineIPReconciler) Reconcile(ctx context.Context, req ctrl.R
 
 	result, err := r.applyInPlaceConfiguration(ctx, latestMachine, &talosConfig, bootstrapDataSecret, claim, updatedBootstrapData, config.Interface, desiredAddress, clusterKey)
 	if err != nil {
-		// Transient Talos API errors are always retried. While a CAPI update is
-		// pending (RequeueAfter is set) every error is retried, since the node
-		// configuration is expected to change underneath us.
-		var transientErr *transientTalosError
-		retry := errors.As(err, &transientErr) || result.RequeueAfter > 0
-
-		phase, reason := ipamClaimPhaseFailed, "ConfigurationApplyFailed"
-		if retry {
-			phase, reason = ipamClaimPhasePending, "RetryingIPConfiguration"
-		}
-		if statusErr := r.setClaimStatus(ctx, claim, phase, reason, err.Error()); statusErr != nil {
-			return ctrl.Result{}, fmt.Errorf("%w (also failed to update IPAM claim status: %v)", err, statusErr)
-		}
-		if retry {
-			// Expected while a node reboots or an update is pending, so this is not an
-			// error. Permanent failures are returned below and logged as errors.
-			logger.Info("retrying external IP repair", "machine", latestMachine.Name, "reason", err.Error())
-
-			if result.RequeueAfter == 0 {
-				result.RequeueAfter = externalIPRetryInterval
-			}
-
-			return result, nil
-		}
+		return r.handleApplyError(ctx, claim, latestMachine.Name, result, err)
 	}
 
-	return result, err
+	return result, nil
+}
+
+// handleApplyError records a failed attempt to configure a running machine on its
+// claim and decides whether it is retried.
+//
+// Transient Talos API errors are always retried. While a CAPI update is pending
+// (RequeueAfter is set) every error is retried, since the node configuration is
+// expected to change underneath us. Anything else is permanent and is returned,
+// which the controller runtime logs as an error.
+func (r *DockyardsMachineIPReconciler) handleApplyError(
+	ctx context.Context,
+	claim *dockyardskubevirtv1.DockyardsIPAMClaim,
+	machineName string,
+	result ctrl.Result,
+	applyErr error,
+) (ctrl.Result, error) {
+	var transientErr *transientTalosError
+
+	retry := errors.As(applyErr, &transientErr) || result.RequeueAfter > 0
+
+	phase, reason := ipamClaimPhaseFailed, "ConfigurationApplyFailed"
+	if retry {
+		phase, reason = ipamClaimPhasePending, "RetryingIPConfiguration"
+	}
+
+	statusErr := r.setClaimStatus(ctx, claim, phase, reason, applyErr.Error())
+	if statusErr != nil {
+		return ctrl.Result{}, fmt.Errorf("%w (also failed to update IPAM claim status: %v)", applyErr, statusErr)
+	}
+
+	if !retry {
+		return result, applyErr
+	}
+
+	// Expected while a node reboots or an update is pending, so this is not an error.
+	ctrl.LoggerFrom(ctx).Info("retrying external IP repair", "machine", machineName, "reason", applyErr.Error())
+
+	if result.RequeueAfter == 0 {
+		result.RequeueAfter = externalIPRetryInterval
+	}
+
+	return result, nil
 }
 
 // transientTalosError marks an error from the Talos API that is expected to
@@ -349,12 +368,11 @@ func hasCAPIUpdateInProgress(objects ...metav1.Object) bool {
 			return true
 		}
 
-		for _, hook := range strings.Split(annotations[pendingHooksAnnotation], ",") {
+		for hook := range strings.SplitSeq(annotations[pendingHooksAnnotation], ",") {
 			if strings.TrimSpace(hook) == updateMachineHookName {
 				return true
 			}
 		}
-
 	}
 
 	return false
@@ -401,6 +419,7 @@ func (r *DockyardsMachineIPReconciler) applyInPlaceConfiguration(
 		if result.RequeueAfter == 0 {
 			result.RequeueAfter = 10 * time.Second
 		}
+
 		return result, nil
 	}
 
