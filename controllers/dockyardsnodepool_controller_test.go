@@ -3309,6 +3309,7 @@ func TestDockyardsNodePoolReconciler_ReconcileTalosConfigTemplate(t *testing.T) 
 	t.Run("test config template annotation changes create new immutable revision", func(t *testing.T) {
 		reconcilerWithVersionDefault := reconciler
 		reconcilerWithVersionDefault.TalosVersionDefault = "v1.12"
+		reconcilerWithVersionDefault.EnableInPlaceUpdates = true
 
 		owner := dockyardsv1.Cluster{
 			ObjectMeta: metav1.ObjectMeta{
@@ -4527,4 +4528,69 @@ func showYamlExpectedAndActual(t *testing.T, expected any, actual any) {
 
 	t.Errorf("Expected:\n%s\n", string(expectedBytes))
 	t.Errorf("Actual:\n%s\n", string(actualBytes))
+}
+
+// TestSetMachineDeploymentRolloutStrategyOnlyWhenRelevant checks the rollout
+// budget is only touched for in-place updates. Without them it is left alone,
+// except to undo the budget they set.
+func TestSetMachineDeploymentRolloutStrategyOnlyWhenRelevant(t *testing.T) {
+	t.Parallel()
+
+	strategy := func(maxSurge, maxUnavailable int32) clusterv1.MachineDeploymentRolloutStrategy {
+		return clusterv1.MachineDeploymentRolloutStrategy{
+			Type: clusterv1.RollingUpdateMachineDeploymentStrategyType,
+			RollingUpdate: clusterv1.MachineDeploymentRolloutStrategyRollingUpdate{
+				MaxSurge:       ptr.To(intstr.FromInt32(maxSurge)),
+				MaxUnavailable: ptr.To(intstr.FromInt32(maxUnavailable)),
+			},
+		}
+	}
+
+	tests := map[string]struct {
+		enabled  bool
+		current  clusterv1.MachineDeploymentRolloutStrategy
+		expected clusterv1.MachineDeploymentRolloutStrategy
+	}{
+		"disabled leaves an unset strategy alone": {
+			current:  clusterv1.MachineDeploymentRolloutStrategy{},
+			expected: clusterv1.MachineDeploymentRolloutStrategy{},
+		},
+		"disabled leaves a custom budget alone": {
+			current:  strategy(2, 1),
+			expected: strategy(2, 1),
+		},
+		"disabled leaves a budget that only partly matches alone": {
+			current:  strategy(0, 2),
+			expected: strategy(0, 2),
+		},
+		"disabled undoes the in-place budget": {
+			current:  strategy(0, 1),
+			expected: strategy(1, 0),
+		},
+		"enabled sets the in-place budget on an unset strategy": {
+			enabled:  true,
+			current:  clusterv1.MachineDeploymentRolloutStrategy{},
+			expected: strategy(0, 1),
+		},
+		"enabled replaces a custom budget": {
+			enabled:  true,
+			current:  strategy(2, 1),
+			expected: strategy(0, 1),
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			machineDeployment := &clusterv1.MachineDeployment{}
+			machineDeployment.Spec.Rollout.Strategy = tc.current
+
+			setMachineDeploymentRolloutStrategy(machineDeployment, tc.enabled)
+
+			if diff := cmp.Diff(tc.expected, machineDeployment.Spec.Rollout.Strategy); diff != "" {
+				t.Fatalf("unexpected strategy (-want +got):\n%s", diff)
+			}
+		})
+	}
 }

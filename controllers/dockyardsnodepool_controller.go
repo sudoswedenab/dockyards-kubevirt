@@ -1242,7 +1242,15 @@ func (r *DockyardsNodePoolReconciler) reconcileTalosConfigTemplate(ctx context.C
 		return ctrl.Result{}, "", err
 	}
 
-	talosConfigTemplateName, operationResult, err := r.reconcileWorkerTalosConfigTemplate(ctx, dockyardsNodePool, desiredSpec)
+	var talosConfigTemplateName string
+
+	var operationResult controllerutil.OperationResult
+
+	if r.EnableInPlaceUpdates {
+		talosConfigTemplateName, operationResult, err = r.reconcileWorkerTalosConfigTemplate(ctx, dockyardsNodePool, desiredSpec)
+	} else {
+		talosConfigTemplateName, operationResult, err = r.reconcileLegacyWorkerTalosConfigTemplate(ctx, dockyardsNodePool, desiredSpec)
+	}
 	if err != nil {
 		conditions.MarkFalse(dockyardsNodePool, TalosConfigTemplateReconciledCondition, ErrorReconcilingReason, "%s", err)
 
@@ -1256,6 +1264,48 @@ func (r *DockyardsNodePoolReconciler) reconcileTalosConfigTemplate(ctx context.C
 	}
 
 	return ctrl.Result{}, talosConfigTemplateName, nil
+}
+
+// reconcileLegacyWorkerTalosConfigTemplate updates the worker template in place,
+// which is how it worked before in-place updates and is what happens while they
+// are not enabled. Existing machines keep the configuration they were created
+// with, and no rollout is started.
+//
+// It updates the template the MachineDeployment currently references. That is the
+// template named after the node pool, except when in-place updates were enabled
+// earlier and the MachineDeployment moved to a revision. Turning the flag off must
+// not move the MachineDeployment to another template, since that would roll the
+// workers.
+func (r *DockyardsNodePoolReconciler) reconcileLegacyWorkerTalosConfigTemplate(
+	ctx context.Context,
+	dockyardsNodePool *dockyardsv1.NodePool,
+	desiredSpec bootstrapv1.TalosConfigSpec,
+) (string, controllerutil.OperationResult, error) {
+	templateName, err := r.currentWorkerTalosConfigTemplateName(ctx, dockyardsNodePool)
+	if err != nil {
+		return "", controllerutil.OperationResultNone, err
+	}
+
+	talosConfigTemplate := bootstrapv1.TalosConfigTemplate{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      templateName,
+			Namespace: dockyardsNodePool.Namespace,
+		},
+	}
+
+	operationResult, err := controllerutil.CreateOrPatch(ctx, r.Client, &talosConfigTemplate, func() error {
+		talosConfigTemplate.Spec.Template.Spec.GenerateType = desiredSpec.GenerateType
+		talosConfigTemplate.Spec.Template.Spec.TalosVersion = desiredSpec.TalosVersion
+
+		talosConfigTemplate.Spec.Template.Spec.StrategicPatches = desiredSpec.StrategicPatches
+
+		return nil
+	})
+	if err != nil {
+		return "", controllerutil.OperationResultNone, err
+	}
+
+	return templateName, operationResult, nil
 }
 
 func (r *DockyardsNodePoolReconciler) reconcileWorkerTalosConfigTemplate(
@@ -1447,7 +1497,19 @@ func (r *DockyardsNodePoolReconciler) reconcileMachineDeployment(ctx context.Con
 	return ctrl.Result{}, nil
 }
 
+// setMachineDeploymentRolloutStrategy sets the rollout budget Cluster API needs
+// to update machines in place: replace nothing first (maxSurge 0) and take one
+// machine down at a time (maxUnavailable 1).
+//
+// Without in-place updates the strategy is left alone. The exception is a
+// MachineDeployment that still has the in-place budget from when they were
+// enabled, which goes back to the standard one, so turning the flag off does not
+// leave the workers on a budget that only makes sense for in-place updates.
 func setMachineDeploymentRolloutStrategy(machineDeployment *clusterv1.MachineDeployment, enableInPlaceUpdates bool) {
+	if !enableInPlaceUpdates && !hasInPlaceRolloutBudget(machineDeployment) {
+		return
+	}
+
 	maxSurge := intstr.FromInt32(1)
 	maxUnavailable := intstr.FromInt32(0)
 	if enableInPlaceUpdates {
@@ -1462,6 +1524,21 @@ func setMachineDeploymentRolloutStrategy(machineDeployment *clusterv1.MachineDep
 			MaxUnavailable: new(maxUnavailable),
 		},
 	}
+}
+
+// hasInPlaceRolloutBudget reports whether the MachineDeployment has exactly the
+// rollout budget setMachineDeploymentRolloutStrategy sets for in-place updates.
+func hasInPlaceRolloutBudget(machineDeployment *clusterv1.MachineDeployment) bool {
+	strategy := machineDeployment.Spec.Rollout.Strategy
+	if strategy.Type != clusterv1.RollingUpdateMachineDeploymentStrategyType {
+		return false
+	}
+
+	maxSurge := strategy.RollingUpdate.MaxSurge
+	maxUnavailable := strategy.RollingUpdate.MaxUnavailable
+
+	return maxSurge != nil && maxSurge.Type == intstr.Int && maxSurge.IntVal == 0 &&
+		maxUnavailable != nil && maxUnavailable.Type == intstr.Int && maxUnavailable.IntVal == 1
 }
 
 func (r *DockyardsNodePoolReconciler) dockyardsClusterToDockyardsNodePools(ctx context.Context, obj client.Object) []ctrl.Request {

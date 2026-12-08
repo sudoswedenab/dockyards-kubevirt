@@ -17,6 +17,7 @@ package controllers
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -180,6 +181,7 @@ func TestWorkerTalosConfigTemplateRevisions(t *testing.T) {
 	t.Parallel()
 
 	f := newNodePoolFixture(t)
+	f.reconciler.EnableInPlaceUpdates = true
 
 	// The first reconcile creates the template named after the node pool.
 	baseName, err := f.reconcileTemplate(t)
@@ -269,6 +271,7 @@ func TestWorkerTalosConfigTemplateRefusesToChangeARevision(t *testing.T) {
 	t.Parallel()
 
 	f := newNodePoolFixture(t)
+	f.reconciler.EnableInPlaceUpdates = true
 
 	baseName, err := f.reconcileTemplate(t)
 	if err != nil {
@@ -499,5 +502,118 @@ func TestReconcileTalosControlPlaneRejectsInvalidInstallerImage(t *testing.T) {
 	var controlPlane controlplanev1.TalosControlPlane
 	if err := f.reconciler.Get(t.Context(), client.ObjectKeyFromObject(f.nodePool), &controlPlane); err == nil {
 		t.Fatal("no TalosControlPlane may be written for an invalid annotation")
+	}
+}
+
+// TestWorkerTalosConfigTemplateWithoutInPlaceUpdates checks the worker template
+// is handled exactly as it was before in-place updates: one template, named after
+// the node pool, updated in place with no owner reference and no revisions.
+func TestWorkerTalosConfigTemplateWithoutInPlaceUpdates(t *testing.T) {
+	t.Parallel()
+
+	f := newNodePoolFixture(t)
+
+	name, err := f.reconcileTemplate(t)
+	if err != nil {
+		t.Fatalf("first reconcile: %v", err)
+	}
+	if name != f.nodePool.Name {
+		t.Fatalf("expected the template to be named after the node pool, got %q", name)
+	}
+
+	templates := f.templates(t)
+	if len(templates) != 1 {
+		t.Fatalf("expected one template, got %d", len(templates))
+	}
+
+	template := templates[name]
+	if len(template.OwnerReferences) != 0 {
+		t.Fatalf("the template had no owner before in-place updates, got %v", template.OwnerReferences)
+	}
+
+	spec := template.Spec.Template.Spec
+	if spec.GenerateType != "worker" || spec.TalosVersion != DefaultTalosVersion {
+		t.Fatalf("unexpected template spec: generateType=%q talosVersion=%q", spec.GenerateType, spec.TalosVersion)
+	}
+
+	desired := f.desiredSpec(t)
+	if !reflect.DeepEqual(spec.StrategicPatches, desired.StrategicPatches) {
+		t.Fatal("expected the template to carry the strategic patches")
+	}
+
+	f.pointMachineDeployment(t, name)
+
+	// A change to the configuration updates the template in place. It does not
+	// create a revision, so the MachineDeployment is never moved and no rollout
+	// starts.
+	f.setClusterAnnotation(t, AnnotationUpgradeInstallerImage, testInstallerImage)
+
+	again, err := f.reconcileTemplate(t)
+	if err != nil || again != name {
+		t.Fatalf("expected the same template after a change, got name=%q err=%v", again, err)
+	}
+
+	templates = f.templates(t)
+	if len(templates) != 1 {
+		t.Fatalf("expected a change to update the template and not create another, got %d templates", len(templates))
+	}
+	if !strategicPatchesContainInstallerImage(templates[name].Spec.Template.Spec.StrategicPatches, testInstallerImage) {
+		t.Fatal("expected the existing template to be updated in place")
+	}
+}
+
+// TestWorkerTalosConfigTemplateAfterTurningInPlaceUpdatesOff covers a node pool
+// that moved to a revision while in-place updates were enabled. Turning them off
+// must update the template the MachineDeployment uses, in place, and must not move
+// the MachineDeployment: that would roll every worker because a flag changed.
+func TestWorkerTalosConfigTemplateAfterTurningInPlaceUpdatesOff(t *testing.T) {
+	t.Parallel()
+
+	f := newNodePoolFixture(t)
+	f.reconciler.EnableInPlaceUpdates = true
+
+	baseName, err := f.reconcileTemplate(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.pointMachineDeployment(t, baseName)
+
+	f.setClusterAnnotation(t, AnnotationUpgradeInstallerImage, testInstallerImage)
+
+	revisionName, err := f.reconcileTemplate(t)
+	if err != nil || revisionName == baseName {
+		t.Fatalf("expected a revision, got name=%q err=%v", revisionName, err)
+	}
+	f.pointMachineDeployment(t, revisionName)
+
+	// Turn the flag off and change the configuration again.
+	f.reconciler.EnableInPlaceUpdates = false
+	f.setClusterAnnotation(t, AnnotationUpgradeInstallerImage, "factory.talos.dev/metal-installer/abc123:v1.14.0")
+
+	name, err := f.reconcileTemplate(t)
+	if err != nil {
+		t.Fatalf("reconcile after turning the flag off: %v", err)
+	}
+	if name != revisionName {
+		t.Fatalf("expected the MachineDeployment to stay on %q, got %q", revisionName, name)
+	}
+
+	templates := f.templates(t)
+	if len(templates) != 2 {
+		t.Fatalf("expected no new template, got %d", len(templates))
+	}
+	if !strategicPatchesContainInstallerImage(templates[revisionName].Spec.Template.Spec.StrategicPatches, "factory.talos.dev/metal-installer/abc123:v1.14.0") {
+		t.Fatal("expected the template in use to be updated in place")
+	}
+	if strategicPatchesContainInstallerImage(templates[baseName].Spec.Template.Spec.StrategicPatches, "factory.talos.dev/metal-installer/abc123:v1.14.0") {
+		t.Fatal("the template that is not in use must not change")
+	}
+
+	// Turning the flag back on finds the template already matches.
+	f.reconciler.EnableInPlaceUpdates = true
+
+	back, err := f.reconcileTemplate(t)
+	if err != nil || back != revisionName || len(f.templates(t)) != 2 {
+		t.Fatalf("expected no new revision, got name=%q templates=%d err=%v", back, len(f.templates(t)), err)
 	}
 }
