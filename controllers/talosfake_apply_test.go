@@ -18,6 +18,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -105,6 +106,9 @@ type machineIPFixture struct {
 	// talosconfig Secret.
 	talosConfig *bootstrapv1.TalosConfig
 	credentials *corev1.Secret
+
+	// talosClients counts how many times the node was contacted.
+	talosClients *atomic.Int32
 }
 
 // newMachineIPFixtureFor creates a machine of the given role that is running on a
@@ -177,7 +181,11 @@ func newMachineIPFixtureFor(t *testing.T, role machineIPRole) *machineIPFixture 
 	// Use the production client, but point it at the fake node. Endpoints from the
 	// Machine status are bare IPs on the default Talos port, which a test cannot
 	// listen on.
+	talosClients := &atomic.Int32{}
+
 	reconciler.newTalosClient = func(ctx context.Context, endpoints []string, configData []byte) (talosMachineClient, error) {
+		talosClients.Add(1)
+
 		if !slices.Equal(endpoints, []string{"192.168.1.10"}) {
 			t.Errorf("unexpected Talos endpoints: %v", endpoints)
 		}
@@ -193,9 +201,42 @@ func newMachineIPFixtureFor(t *testing.T, role machineIPRole) *machineIPFixture 
 		claim:      claim,
 		secret:     secret,
 
-		talosConfig: talosConfig,
-		credentials: credentials,
+		talosConfig:  talosConfig,
+		credentials:  credentials,
+		talosClients: talosClients,
 	}
+}
+
+// nodeContacts is how many times the node was contacted.
+func (f *machineIPFixture) nodeContacts() int {
+	return int(f.talosClients.Load())
+}
+
+// liveReads counts the reads that bypass the cache.
+type liveReads struct {
+	client.Reader
+
+	reads atomic.Int32
+}
+
+func (l *liveReads) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	l.reads.Add(1)
+
+	return l.Reader.Get(ctx, key, obj, opts...)
+}
+
+func (l *liveReads) List(ctx context.Context, list client.ObjectList, opts ...client.ListOption) error {
+	l.reads.Add(1)
+
+	return l.Reader.List(ctx, list, opts...)
+}
+
+// countLiveReads makes the reconciler count its live reads.
+func (f *machineIPFixture) countLiveReads() *liveReads {
+	counter := &liveReads{Reader: f.reconciler.APIReader}
+	f.reconciler.APIReader = counter
+
+	return counter
 }
 
 func (f *machineIPFixture) reconcile(ctx context.Context, t *testing.T) (ctrl.Result, error) {

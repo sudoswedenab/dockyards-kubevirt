@@ -445,6 +445,9 @@ func newInPlaceConfigFixture(t *testing.T, objects ...client.Object) (*Dockyards
 	return &DockyardsMachineIPReconciler{
 		Client:    client,
 		APIReader: client,
+
+		// These tests are about repairing the address in place.
+		EnableInPlaceUpdates: true,
 		newTalosClient: func(_ context.Context, endpoints []string, configData []byte) (talosMachineClient, error) {
 			if len(endpoints) == 0 {
 				t.Error("expected one or more Talos endpoints")

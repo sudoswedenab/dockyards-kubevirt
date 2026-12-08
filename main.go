@@ -74,7 +74,7 @@ func main() {
 	pflag.StringVar(&recOpts.dataVolumeStorageClassName, "data-volume-storage-class-name", "rook-ceph-block", "data volume storage class name")
 	pflag.BoolVar(&recOpts.enableMultus, "enable-multus", false, "enable multus (experimental)")
 	pflag.BoolVar(&recOpts.useBlockStorage, "use-block-storage", true, "use block storage")
-	pflag.BoolVar(&recOpts.enableInPlaceUpdates, "enable-in-place-updates", false, "configure worker MachineDeployment rollout budgets for Cluster API in-place updates")
+	pflag.BoolVar(&recOpts.enableInPlaceUpdates, "enable-in-place-updates", false, "support Cluster API in-place updates: repair the external node address on running machines, use immutable worker template revisions and set worker rollout budgets; when disabled the controller behaves as before")
 	pflag.StringSliceVar(&recOpts.validNodeIPSubnets, "valid-node-ip-subnets", []string{}, "valid node IP subnets")
 	pflag.BoolVar(&recOpts.enableWorkloadIngress, "workload-ingress", true, "enable workload ingress")
 	pflag.StringVar(&recOpts.talosClusterDiscoveryServiceEndpoint, "talos-discovery-service-endpoint", "", "use talos cluster discovery service other than the default one provided by talos, set this to '0' to disable use of discovery service")
@@ -321,8 +321,9 @@ func doEnableReconcilers(ctx context.Context, mgr manager.Manager, dockyardsConf
 	}
 
 	err = (&controllers.DockyardsMachineIPReconciler{
-		Client:    mgr.GetClient(),
-		APIReader: mgr.GetAPIReader(),
+		Client:               mgr.GetClient(),
+		APIReader:            mgr.GetAPIReader(),
+		EnableInPlaceUpdates: recOpts.enableInPlaceUpdates,
 	}).SetupWithManager(mgr)
 	if err != nil {
 		slogr.Error(err, "error creating dockyards machine IP reconciler")

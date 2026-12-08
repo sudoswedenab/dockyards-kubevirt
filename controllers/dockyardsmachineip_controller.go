@@ -72,6 +72,10 @@ const (
 	ipamClaimPhaseReady   = "Ready"
 	ipamClaimPhaseFailed  = "Failed"
 
+	// ipamClaimReasonConfigurationApplied is the reason of a claim whose address is
+	// applied to the running machine.
+	ipamClaimReasonConfigurationApplied = "ConfigurationApplied"
+
 	talosInPlaceConfigHashAnnotation = "bootstrap.cluster.x-k8s.io/in-place-config-hash"
 	pendingHooksAnnotation           = "runtime.cluster.x-k8s.io/pending-hooks"
 	updateMachineHookName            = "UpdateMachine"
@@ -85,7 +89,7 @@ var (
 
 // +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;patch;update;watch
 // +kubebuilder:rbac:groups=bootstrap.cluster.x-k8s.io,resources=talosconfigs,verbs=get;list;watch
-// +kubebuilder:rbac:groups=cluster.x-k8s.io,resources=machines,verbs=get;list;watch
+// +kubebuilder:rbac:groups=cluster.x-k8s.io,resources=machines,verbs=delete;get;list;watch
 // +kubebuilder:rbac:groups=dockyards.io,resources=clusters,verbs=get;list;watch
 // +kubebuilder:rbac:groups=kubevirt.dockyards.io,resources=ipamclaims,verbs=create;get;list;patch;update;watch
 // +kubebuilder:rbac:groups=kubevirt.dockyards.io,resources=ipamclaims/status,verbs=get;patch;update
@@ -94,6 +98,12 @@ type DockyardsMachineIPReconciler struct {
 	client.Client
 	APIReader      client.Reader
 	newTalosClient talosMachineClientFactory
+
+	// EnableInPlaceUpdates turns on repairing a running machine's external
+	// address in place, which Cluster API in-place updates need. Without it a
+	// machine whose bootstrap data gets the address late is replaced, as it always
+	// was.
+	EnableInPlaceUpdates bool
 }
 
 type talosMachineClient interface {
@@ -179,12 +189,23 @@ func (r *DockyardsMachineIPReconciler) Reconcile(ctx context.Context, req ctrl.R
 		return ctrl.Result{}, err
 	}
 
+	if !r.EnableInPlaceUpdates {
+		return r.reconcileBootstrapDataWithoutInPlaceUpdates(ctx, &machine, claim, clusterKey, config, ip, isControlPlane)
+	}
+
 	talosConfigRef := machine.Spec.Bootstrap.ConfigRef
 	if !talosConfigRef.IsDefined() || talosConfigRef.Kind != "TalosConfig" {
 		if statusErr := r.setClaimStatus(ctx, claim, ipamClaimPhaseReady, "AddressAllocated", fmt.Sprintf("allocated address %s", ip)); statusErr != nil {
 			return ctrl.Result{}, statusErr
 		}
 
+		return ctrl.Result{}, nil
+	}
+
+	// A machine that needs nothing is the common case, and is decided from the
+	// cache alone: no live reads and no call to the node.
+	desiredAddress := fmt.Sprintf("%s/%d", ip, config.Subnet.Bits())
+	if r.inPlaceConfigurationIsCurrent(ctx, &machine, claim, talosConfigRef.Name, config.Interface, desiredAddress) {
 		return ctrl.Result{}, nil
 	}
 
@@ -227,7 +248,6 @@ func (r *DockyardsMachineIPReconciler) Reconcile(ctx context.Context, req ctrl.R
 		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 	}
 
-	desiredAddress := fmt.Sprintf("%s/%d", ip, config.Subnet.Bits())
 	updatedBootstrapData, changed, err := upsertLinkConfigInMachineConfig(bootstrapData, config.Interface, desiredAddress)
 	if err != nil {
 		return ctrl.Result{}, err
@@ -251,6 +271,14 @@ func (r *DockyardsMachineIPReconciler) Reconcile(ctx context.Context, req ctrl.R
 			return ctrl.Result{}, statusErr
 		}
 
+		return ctrl.Result{}, nil
+	}
+
+	// Only an in-place update, or configuration that has not been applied yet,
+	// needs the node. The cached check above can be out of date, so decide again
+	// from the live objects.
+	appliedHash := inPlaceAppliedConfigHash(config.Interface, desiredAddress, bootstrapDataSecret.Annotations[talosInPlaceConfigHashAnnotation], updatedBootstrapData)
+	if !hasCAPIUpdateInProgress(latestMachine, &talosConfig) && claimRecordsAppliedConfig(claim, appliedHash) {
 		return ctrl.Result{}, nil
 	}
 
@@ -347,6 +375,177 @@ func wrapTalosError(err error) error {
 	}
 
 	return err
+}
+
+// claimRecordsAppliedConfig reports whether the claim says the configuration with
+// this hash has been applied to the running machine.
+func claimRecordsAppliedConfig(claim *dockyardskubevirtv1.DockyardsIPAMClaim, hash string) bool {
+	return claim.Status.Phase == ipamClaimPhaseReady &&
+		claim.Status.Reason == ipamClaimReasonConfigurationApplied &&
+		claim.Status.AppliedConfigHash == hash
+}
+
+// inPlaceConfigurationIsCurrent reports, from the cache alone, that a running
+// machine needs nothing: no in-place update is marked, and the claim records that
+// the configuration the bootstrap data holds now has been applied.
+//
+// It is a shortcut and only ever says yes when it is sure. Anything unexpected,
+// such as a missing object or an address that is not in the bootstrap data yet,
+// means no, and the full check runs.
+func (r *DockyardsMachineIPReconciler) inPlaceConfigurationIsCurrent(
+	ctx context.Context,
+	machine *clusterv1.Machine,
+	claim *dockyardskubevirtv1.DockyardsIPAMClaim,
+	talosConfigName,
+	interfaceName,
+	addressWithPrefix string,
+) bool {
+	if !machine.Status.NodeRef.IsDefined() || claim.Status.AppliedConfigHash == "" {
+		return false
+	}
+
+	var talosConfig bootstrapv1.TalosConfig
+	if err := r.Get(ctx, types.NamespacedName{Namespace: machine.Namespace, Name: talosConfigName}, &talosConfig); err != nil {
+		return false
+	}
+
+	if talosConfig.Status.DataSecretName == nil || hasCAPIUpdateInProgress(machine, &talosConfig) {
+		return false
+	}
+
+	var secret corev1.Secret
+	if err := r.Get(ctx, types.NamespacedName{Namespace: machine.Namespace, Name: *talosConfig.Status.DataSecretName}, &secret); err != nil {
+		return false
+	}
+
+	updated, changed, err := upsertLinkConfigInMachineConfig(secret.Data["value"], interfaceName, addressWithPrefix)
+	if err != nil || changed {
+		return false
+	}
+
+	return claimRecordsAppliedConfig(claim, inPlaceAppliedConfigHash(interfaceName, addressWithPrefix, secret.Annotations[talosInPlaceConfigHashAnnotation], updated))
+}
+
+// reconcileBootstrapDataWithoutInPlaceUpdates is what happened to a machine before
+// in-place updates, and is what still happens while they are not enabled. The
+// allocated address goes into the bootstrap data a machine boots with. A machine
+// that is already running has missed it, and is deleted so that it is replaced by
+// one that boots with it.
+func (r *DockyardsMachineIPReconciler) reconcileBootstrapDataWithoutInPlaceUpdates(
+	ctx context.Context,
+	machine *clusterv1.Machine,
+	claim *dockyardskubevirtv1.DockyardsIPAMClaim,
+	clusterKey types.NamespacedName,
+	config *externalNodeConfig,
+	ip netip.Addr,
+	isControlPlane bool,
+) (ctrl.Result, error) {
+	if statusErr := r.setClaimStatus(
+		ctx,
+		claim,
+		ipamClaimPhaseReady,
+		"AddressAllocated",
+		fmt.Sprintf("allocated address %s", ip),
+	); statusErr != nil {
+		return ctrl.Result{}, statusErr
+	}
+
+	talosConfigRef := machine.Spec.Bootstrap.ConfigRef
+	if !talosConfigRef.IsDefined() || talosConfigRef.Kind != "TalosConfig" {
+		return ctrl.Result{}, nil
+	}
+
+	var talosConfig bootstrapv1.TalosConfig
+	talosConfigKey := types.NamespacedName{Namespace: machine.Namespace, Name: talosConfigRef.Name}
+	if err := r.Get(ctx, talosConfigKey, &talosConfig); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+
+	if talosConfig.Status.DataSecretName == nil {
+		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
+	}
+
+	bootstrapDataSecret := &corev1.Secret{}
+	bootstrapDataSecretKey := types.NamespacedName{Namespace: machine.Namespace, Name: *talosConfig.Status.DataSecretName}
+	if err := r.Get(ctx, bootstrapDataSecretKey, bootstrapDataSecret); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+
+	bootstrapData, ok := bootstrapDataSecret.Data["value"]
+	if !ok {
+		return ctrl.Result{}, nil
+	}
+
+	desiredAddress := fmt.Sprintf("%s/%d", ip, config.Subnet.Bits())
+	updatedBootstrapData, changed, err := upsertLinkConfigInMachineConfig(bootstrapData, config.Interface, desiredAddress)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+
+	if !changed {
+		return ctrl.Result{}, nil
+	}
+
+	secretPatch := client.MergeFrom(bootstrapDataSecret.DeepCopy())
+	bootstrapDataSecret.Data["value"] = updatedBootstrapData
+
+	if err := r.Patch(ctx, bootstrapDataSecret, secretPatch); err != nil {
+		return ctrl.Result{}, err
+	}
+
+	if machine.Status.NodeRef.IsDefined() {
+		if err := r.reconcileLatePatchMachine(ctx, machine, clusterKey.Name, isControlPlane); err != nil {
+			return ctrl.Result{}, err
+		}
+
+		return ctrl.Result{RequeueAfter: 10 * time.Second}, nil
+	}
+
+	return ctrl.Result{}, nil
+}
+
+func (r *DockyardsMachineIPReconciler) reconcileLatePatchMachine(ctx context.Context, machine *clusterv1.Machine, clusterName string, isControlPlane bool) error {
+	deletingRoleMachine, err := r.hasDeletingMachineInRole(ctx, machine.Namespace, clusterName, isControlPlane, machine.Name)
+	if err != nil {
+		return err
+	}
+
+	if deletingRoleMachine {
+		return nil
+	}
+
+	return r.Delete(ctx, machine)
+}
+
+func (r *DockyardsMachineIPReconciler) hasDeletingMachineInRole(ctx context.Context, namespace, clusterName string, isControlPlane bool, exceptName string) (bool, error) {
+	var machineList clusterv1.MachineList
+
+	err := r.List(
+		ctx,
+		&machineList,
+		client.InNamespace(namespace),
+		client.MatchingLabels{clusterv1.ClusterNameLabel: clusterName},
+	)
+	if err != nil {
+		return false, err
+	}
+
+	for i := range machineList.Items {
+		m := &machineList.Items[i]
+		if m.Name == exceptName {
+			continue
+		}
+
+		if m.DeletionTimestamp.IsZero() {
+			continue
+		}
+
+		if machineIsControlPlane(m) == isControlPlane {
+			return true, nil
+		}
+	}
+
+	return false, nil
 }
 
 func (r *DockyardsMachineIPReconciler) apiReader() client.Reader {
@@ -782,7 +981,7 @@ func (r *DockyardsMachineIPReconciler) setClaimStatus(
 func (r *DockyardsMachineIPReconciler) setClaimAppliedConfig(ctx context.Context, claim *dockyardskubevirtv1.DockyardsIPAMClaim, hash, addressWithPrefix string) error {
 	message := fmt.Sprintf("address %s is applied to the running machine", addressWithPrefix)
 	if claim.Status.Phase == ipamClaimPhaseReady &&
-		claim.Status.Reason == "ConfigurationApplied" &&
+		claim.Status.Reason == ipamClaimReasonConfigurationApplied &&
 		claim.Status.Message == message &&
 		claim.Status.ObservedGeneration == claim.Generation &&
 		claim.Status.AppliedConfigHash == hash {
@@ -791,7 +990,7 @@ func (r *DockyardsMachineIPReconciler) setClaimAppliedConfig(ctx context.Context
 
 	claimPatch := client.MergeFromWithOptions(claim.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	claim.Status.Phase = ipamClaimPhaseReady
-	claim.Status.Reason = "ConfigurationApplied"
+	claim.Status.Reason = ipamClaimReasonConfigurationApplied
 	claim.Status.Message = message
 	claim.Status.ObservedGeneration = claim.Generation
 	claim.Status.AppliedConfigHash = hash
