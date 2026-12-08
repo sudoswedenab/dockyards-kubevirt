@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"net/netip"
 	"slices"
@@ -94,7 +95,7 @@ var (
 // +kubebuilder:rbac:groups=kubevirt.dockyards.io,resources=ipamclaims,verbs=create;get;list;patch;update;watch
 // +kubebuilder:rbac:groups=kubevirt.dockyards.io,resources=ipamclaims/status,verbs=get;patch;update
 
-type DockyardsMachineIPReconciler struct {
+type ClusterAPIMachineReconciler struct {
 	client.Client
 	APIReader      client.Reader
 	newTalosClient talosMachineClientFactory
@@ -114,7 +115,7 @@ type talosMachineClient interface {
 
 type talosMachineClientFactory func(context.Context, []string, []byte) (talosMachineClient, error)
 
-func (r *DockyardsMachineIPReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+func (r *ClusterAPIMachineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	logger := ctrl.LoggerFrom(ctx)
 
 	var machine clusterv1.Machine
@@ -152,7 +153,7 @@ func (r *DockyardsMachineIPReconciler) Reconcile(ctx context.Context, req ctrl.R
 		return ctrl.Result{}, err
 	}
 
-	clusterRange, err := newIPv4Range(config.Subnet, controlPlaneReplicas+controlPlaneReserveSurge)
+	clusterRange, err := newIPRange(config.Subnet, controlPlaneReplicas+controlPlaneReserveSurge)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -297,7 +298,7 @@ func (r *DockyardsMachineIPReconciler) Reconcile(ctx context.Context, req ctrl.R
 // (RequeueAfter is set) every error is retried, since the node configuration is
 // expected to change underneath us. Anything else is permanent and is returned,
 // which the controller runtime logs as an error.
-func (r *DockyardsMachineIPReconciler) handleApplyError(
+func (r *ClusterAPIMachineReconciler) handleApplyError(
 	ctx context.Context,
 	claim *dockyardskubevirtv1.DockyardsIPAMClaim,
 	machineName string,
@@ -392,7 +393,7 @@ func claimRecordsAppliedConfig(claim *dockyardskubevirtv1.DockyardsIPAMClaim, ha
 // It is a shortcut and only ever says yes when it is sure. Anything unexpected,
 // such as a missing object or an address that is not in the bootstrap data yet,
 // means no, and the full check runs.
-func (r *DockyardsMachineIPReconciler) inPlaceConfigurationIsCurrent(
+func (r *ClusterAPIMachineReconciler) inPlaceConfigurationIsCurrent(
 	ctx context.Context,
 	machine *clusterv1.Machine,
 	claim *dockyardskubevirtv1.DockyardsIPAMClaim,
@@ -431,7 +432,7 @@ func (r *DockyardsMachineIPReconciler) inPlaceConfigurationIsCurrent(
 // allocated address goes into the bootstrap data a machine boots with. A machine
 // that is already running has missed it, and is deleted so that it is replaced by
 // one that boots with it.
-func (r *DockyardsMachineIPReconciler) reconcileBootstrapDataWithoutInPlaceUpdates(
+func (r *ClusterAPIMachineReconciler) reconcileBootstrapDataWithoutInPlaceUpdates(
 	ctx context.Context,
 	machine *clusterv1.Machine,
 	claim *dockyardskubevirtv1.DockyardsIPAMClaim,
@@ -504,7 +505,7 @@ func (r *DockyardsMachineIPReconciler) reconcileBootstrapDataWithoutInPlaceUpdat
 	return ctrl.Result{}, nil
 }
 
-func (r *DockyardsMachineIPReconciler) reconcileLatePatchMachine(ctx context.Context, machine *clusterv1.Machine, clusterName string, isControlPlane bool) error {
+func (r *ClusterAPIMachineReconciler) reconcileLatePatchMachine(ctx context.Context, machine *clusterv1.Machine, clusterName string, isControlPlane bool) error {
 	deletingRoleMachine, err := r.hasDeletingMachineInRole(ctx, machine.Namespace, clusterName, isControlPlane, machine.Name)
 	if err != nil {
 		return err
@@ -517,7 +518,7 @@ func (r *DockyardsMachineIPReconciler) reconcileLatePatchMachine(ctx context.Con
 	return r.Delete(ctx, machine)
 }
 
-func (r *DockyardsMachineIPReconciler) hasDeletingMachineInRole(ctx context.Context, namespace, clusterName string, isControlPlane bool, exceptName string) (bool, error) {
+func (r *ClusterAPIMachineReconciler) hasDeletingMachineInRole(ctx context.Context, namespace, clusterName string, isControlPlane bool, exceptName string) (bool, error) {
 	var machineList clusterv1.MachineList
 
 	err := r.List(
@@ -548,7 +549,7 @@ func (r *DockyardsMachineIPReconciler) hasDeletingMachineInRole(ctx context.Cont
 	return false, nil
 }
 
-func (r *DockyardsMachineIPReconciler) apiReader() client.Reader {
+func (r *ClusterAPIMachineReconciler) apiReader() client.Reader {
 	if r.APIReader != nil {
 		return r.APIReader
 	}
@@ -577,7 +578,7 @@ func hasCAPIUpdateInProgress(objects ...metav1.Object) bool {
 	return false
 }
 
-func (r *DockyardsMachineIPReconciler) applyInPlaceConfiguration(
+func (r *ClusterAPIMachineReconciler) applyInPlaceConfiguration(
 	ctx context.Context,
 	machine *clusterv1.Machine,
 	talosConfig *bootstrapv1.TalosConfig,
@@ -764,7 +765,7 @@ func inPlaceAppliedConfigHash(interfaceName, addressWithPrefix, sourceConfigHash
 	return fmt.Sprintf("%x", hash)
 }
 
-func (r *DockyardsMachineIPReconciler) getExternalNodeConfig(cluster *dockyardsv1.Cluster) (*externalNodeConfig, error) {
+func (r *ClusterAPIMachineReconciler) getExternalNodeConfig(cluster *dockyardsv1.Cluster) (*externalNodeConfig, error) {
 	subnetRaw := cluster.Spec.Advanced.Kubevirt.Talos.ExternalNodeIPv4Subnet
 	if subnetRaw == "" {
 		return nil, nil
@@ -788,7 +789,7 @@ func (r *DockyardsMachineIPReconciler) getExternalNodeConfig(cluster *dockyardsv
 	return &externalNodeConfig{Subnet: subnet.Masked(), Interface: interfaceName}, nil
 }
 
-func (r *DockyardsMachineIPReconciler) desiredControlPlaneReplicas(ctx context.Context, clusterKey types.NamespacedName) (int, error) {
+func (r *ClusterAPIMachineReconciler) desiredControlPlaneReplicas(ctx context.Context, clusterKey types.NamespacedName) (int, error) {
 	cluster := &clusterv1.Cluster{}
 	if err := r.Get(ctx, clusterKey, cluster); err != nil {
 		if apierrors.IsNotFound(err) {
@@ -844,7 +845,7 @@ func (r *DockyardsMachineIPReconciler) desiredControlPlaneReplicas(ctx context.C
 	return replicas, nil
 }
 
-func (r *DockyardsMachineIPReconciler) ensureDockyardsIPAMClaim(
+func (r *ClusterAPIMachineReconciler) ensureDockyardsIPAMClaim(
 	ctx context.Context,
 	machine *clusterv1.Machine,
 	clusterName,
@@ -926,7 +927,7 @@ func (r *DockyardsMachineIPReconciler) ensureDockyardsIPAMClaim(
 	return claim, nil
 }
 
-func (r *DockyardsMachineIPReconciler) ensureClaimAddress(ctx context.Context, claim *dockyardskubevirtv1.DockyardsIPAMClaim, subnet ipv4Range) (netip.Addr, error) {
+func (r *ClusterAPIMachineReconciler) ensureClaimAddress(ctx context.Context, claim *dockyardskubevirtv1.DockyardsIPAMClaim, subnet ipRange) (netip.Addr, error) {
 	if claim.Spec.Address != "" {
 		ip, err := netip.ParseAddr(claim.Spec.Address)
 		if err != nil {
@@ -955,7 +956,7 @@ func (r *DockyardsMachineIPReconciler) ensureClaimAddress(ctx context.Context, c
 	return ip, nil
 }
 
-func (r *DockyardsMachineIPReconciler) setClaimStatus(
+func (r *ClusterAPIMachineReconciler) setClaimStatus(
 	ctx context.Context,
 	claim *dockyardskubevirtv1.DockyardsIPAMClaim,
 	phase,
@@ -978,7 +979,7 @@ func (r *DockyardsMachineIPReconciler) setClaimStatus(
 	return r.Status().Patch(ctx, claim, claimPatch)
 }
 
-func (r *DockyardsMachineIPReconciler) setClaimAppliedConfig(ctx context.Context, claim *dockyardskubevirtv1.DockyardsIPAMClaim, hash, addressWithPrefix string) error {
+func (r *ClusterAPIMachineReconciler) setClaimAppliedConfig(ctx context.Context, claim *dockyardskubevirtv1.DockyardsIPAMClaim, hash, addressWithPrefix string) error {
 	message := fmt.Sprintf("address %s is applied to the running machine", addressWithPrefix)
 	if claim.Status.Phase == ipamClaimPhaseReady &&
 		claim.Status.Reason == ipamClaimReasonConfigurationApplied &&
@@ -998,13 +999,13 @@ func (r *DockyardsMachineIPReconciler) setClaimAppliedConfig(ctx context.Context
 	return r.Status().Patch(ctx, claim, claimPatch)
 }
 
-func (r *DockyardsMachineIPReconciler) allocateClaimAddress(
+func (r *ClusterAPIMachineReconciler) allocateClaimAddress(
 	ctx context.Context,
 	namespace,
 	exceptClaimName,
 	clusterName string,
 	controlPlane bool,
-	subnet ipv4Range,
+	subnet ipRange,
 ) (netip.Addr, error) {
 	var claimList dockyardskubevirtv1.DockyardsIPAMClaimList
 	err := r.List(ctx, &claimList, client.InNamespace(namespace))
@@ -1012,7 +1013,7 @@ func (r *DockyardsMachineIPReconciler) allocateClaimAddress(
 		return netip.Addr{}, err
 	}
 
-	inUse := map[uint32]struct{}{}
+	inUse := map[netip.Addr]struct{}{}
 	for _, claim := range claimList.Items {
 		if claim.Name == exceptClaimName {
 			continue
@@ -1031,37 +1032,37 @@ func (r *DockyardsMachineIPReconciler) allocateClaimAddress(
 			return netip.Addr{}, fmt.Errorf("non-ipv4 address %q in dockyards ipam claim %s/%s", claim.Spec.Address, claim.Namespace, claim.Name)
 		}
 
-		inUse[ipv4ToUint32(ip)] = struct{}{}
+		inUse[ip] = struct{}{}
 	}
 
 	return nextAvailableIP(controlPlane, inUse, subnet)
 }
 
-func nextAvailableIP(controlPlane bool, inUse map[uint32]struct{}, subnet ipv4Range) (netip.Addr, error) {
+func nextAvailableIP(controlPlane bool, inUse map[netip.Addr]struct{}, subnet ipRange) (netip.Addr, error) {
 	if controlPlane {
-		for v := subnet.controlPlaneStart; v <= subnet.controlPlaneEnd; v++ {
-			if _, exists := inUse[v]; exists {
+		for addr := subnet.controlPlaneStart; addr.Compare(subnet.controlPlaneEnd) != 1; addr = addr.Next() {
+			if _, exists := inUse[addr]; exists {
 				continue
 			}
 
-			return uint32ToIPv4(v), nil
+			return addr, nil
 		}
 
 		return netip.Addr{}, errNoControlPlaneIPsAvailable
 	}
 
-	for v := subnet.workerStart; v <= subnet.workerEnd; v++ {
-		if _, exists := inUse[v]; exists {
+	for addr := subnet.workerStart; addr.Compare(subnet.workerEnd) != 1; addr = addr.Next() {
+		if _, exists := inUse[addr]; exists {
 			continue
 		}
 
-		return uint32ToIPv4(v), nil
+		return addr, nil
 	}
 
 	return netip.Addr{}, errNoWorkerIPsAvailable
 }
 
-func (r *DockyardsMachineIPReconciler) dockyardsClusterToMachines(ctx context.Context, obj client.Object) []ctrl.Request {
+func (r *ClusterAPIMachineReconciler) dockyardsClusterToMachines(ctx context.Context, obj client.Object) []ctrl.Request {
 	cluster, ok := obj.(*dockyardsv1.Cluster)
 	if !ok {
 		return nil
@@ -1087,7 +1088,7 @@ func (r *DockyardsMachineIPReconciler) dockyardsClusterToMachines(ctx context.Co
 	return requests
 }
 
-func (r *DockyardsMachineIPReconciler) SetupWithManager(m ctrl.Manager) error {
+func (r *ClusterAPIMachineReconciler) SetupWithManager(m ctrl.Manager) error {
 	scheme := m.GetScheme()
 
 	_ = bootstrapv1.AddToScheme(scheme)
@@ -1144,73 +1145,66 @@ func machineOwnerReferenceExists(ownerReferences []metav1.OwnerReference, uid ty
 	return false
 }
 
-type ipv4Range struct {
-	network           uint32
-	broadcast         uint32
-	controlPlaneStart uint32
-	controlPlaneEnd   uint32
-	workerStart       uint32
-	workerEnd         uint32
+type ipRange struct {
+	controlPlaneStart netip.Addr
+	controlPlaneEnd   netip.Addr
+	workerStart       netip.Addr
+	workerEnd         netip.Addr
 }
 
-func newIPv4Range(prefix netip.Prefix, controlPlaneReserved int) (ipv4Range, error) {
+func newIPRange(prefix netip.Prefix, controlPlaneReserved int) (ipRange, error) {
 	if controlPlaneReserved < 1 {
 		controlPlaneReserved = 1
 	}
 
-	masked := prefix.Masked()
-	if !masked.Addr().Is4() {
-		return ipv4Range{}, fmt.Errorf("subnet %q is not IPv4", prefix)
+	networkAddr := prefix.Addr()
+
+	usable := big.NewInt(0).SetBit(big.NewInt(0), networkAddr.BitLen()-prefix.Bits(), 1)
+	usable.Sub(usable, big.NewInt(1))
+
+	// The last address of an IPv4 prefix is reserved for broadcast and not usable.
+	if networkAddr.Is4() {
+		usable.Sub(usable, big.NewInt(1))
 	}
 
-	bits := masked.Bits()
-	if bits > 32 {
-		return ipv4Range{}, fmt.Errorf("invalid subnet mask bits: %d", bits)
+	// There is no support for adding addresses together in the standard library.
+	// The address is converted to a byte slice to allow integer arithmetic.
+	b := networkAddr.AsSlice()
+	end := big.NewInt(0).SetBytes(b)
+	end.Add(end, usable)
+
+	workerEnd, ok := netip.AddrFromSlice(end.Bytes())
+	if !ok {
+		return ipRange{}, fmt.Errorf("unexpected result parsing bytes as address")
 	}
 
-	network := ipv4ToUint32(masked.Addr())
-	hostBits := 32 - bits
-	if hostBits == 0 {
-		return ipv4Range{}, fmt.Errorf("subnet %q does not contain host addresses", prefix)
+	// First usable address of prefix is assumed to be reserved for a gateway.
+	// Is only calculated to get the address after the first usable one.
+	firstUsable := networkAddr.Next()
+
+	// Control plane range starts after the first usable address.
+	controlPlaneStart := firstUsable.Next()
+	b = controlPlaneStart.AsSlice()
+	end = new(big.Int).SetBytes(b)
+	end.Add(end, new(big.Int).SetUint64(uint64(controlPlaneReserved-1)))
+
+	controlPlaneEnd, ok := netip.AddrFromSlice(end.Bytes())
+	if !ok {
+		return ipRange{}, fmt.Errorf("unexpected result parsing bytes as address")
 	}
 
-	broadcast := network + (1 << hostBits) - 1
+	workerStart := controlPlaneEnd.Next()
 
-	firstUsable := network + 1
-	controlPlaneStart := firstUsable + 1
-	controlPlaneEnd := controlPlaneStart + uint32(controlPlaneReserved) - 1
-	workerStart := controlPlaneEnd + 1
-	workerEnd := broadcast - 1
-
-	if workerStart > workerEnd {
-		return ipv4Range{}, fmt.Errorf("subnet %q too small for reserved gateway and control-plane addresses", prefix)
+	if workerStart.Compare(workerEnd) == 1 {
+		return ipRange{}, fmt.Errorf("subnet %q too small for reserved gateway and control-plane addresses", prefix)
 	}
 
-	return ipv4Range{
-		network:           network,
-		broadcast:         broadcast,
+	return ipRange{
 		controlPlaneStart: controlPlaneStart,
 		controlPlaneEnd:   controlPlaneEnd,
 		workerStart:       workerStart,
 		workerEnd:         workerEnd,
 	}, nil
-}
-
-func ipv4ToUint32(addr netip.Addr) uint32 {
-	bytes := addr.As4()
-
-	return uint32(bytes[0])<<24 | uint32(bytes[1])<<16 | uint32(bytes[2])<<8 | uint32(bytes[3])
-}
-
-func uint32ToIPv4(value uint32) netip.Addr {
-	bytes := [4]byte{
-		byte((value >> 24) & 0xFF),
-		byte((value >> 16) & 0xFF),
-		byte((value >> 8) & 0xFF),
-		byte(value & 0xFF),
-	}
-
-	return netip.AddrFrom4(bytes)
 }
 
 func upsertLinkConfigPatch(patches []string, interfaceName, addressWithPrefix string) ([]string, bool, error) {

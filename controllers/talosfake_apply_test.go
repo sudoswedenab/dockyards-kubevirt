@@ -96,7 +96,7 @@ func forEachMachineIPRole(t *testing.T, test func(*testing.T, machineIPRole)) {
 // against a fake Talos node.
 type machineIPFixture struct {
 	role       machineIPRole
-	reconciler *DockyardsMachineIPReconciler
+	reconciler *ClusterAPIMachineReconciler
 	node       *fakeTalosNode
 	machine    *clusterv1.Machine
 	claim      *dockyardskubevirtv1.DockyardsIPAMClaim

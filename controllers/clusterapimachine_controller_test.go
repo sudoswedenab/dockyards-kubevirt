@@ -46,41 +46,91 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-func TestNewIPv4Range(t *testing.T) {
+func TestNewIPRange(t *testing.T) {
 	t.Parallel()
 
-	prefix := netip.MustParsePrefix("10.71.22.160/27")
-	rangeConfig, err := newIPv4Range(prefix, 4)
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
+	t.Run("test ipv4 prefix 27", func(t *testing.T) {
+		prefix := netip.MustParsePrefix("10.71.22.160/27")
+		rangeConfig, err := newIPRange(prefix, 4)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
 
-	if got, want := uint32ToIPv4(rangeConfig.controlPlaneStart).String(), "10.71.22.162"; got != want {
-		t.Fatalf("unexpected controlPlaneStart: got %q, want %q", got, want)
-	}
+		if got, want := rangeConfig.controlPlaneStart.String(), "10.71.22.162"; got != want {
+			t.Fatalf("unexpected controlPlaneStart: got %q, want %q", got, want)
+		}
 
-	if got, want := uint32ToIPv4(rangeConfig.controlPlaneEnd).String(), "10.71.22.165"; got != want {
-		t.Fatalf("unexpected controlPlaneEnd: got %q, want %q", got, want)
-	}
+		if got, want := rangeConfig.controlPlaneEnd.String(), "10.71.22.165"; got != want {
+			t.Fatalf("unexpected controlPlaneEnd: got %q, want %q", got, want)
+		}
 
-	if got, want := uint32ToIPv4(rangeConfig.workerStart).String(), "10.71.22.166"; got != want {
-		t.Fatalf("unexpected workerStart: got %q, want %q", got, want)
-	}
+		if got, want := rangeConfig.workerStart.String(), "10.71.22.166"; got != want {
+			t.Fatalf("unexpected workerStart: got %q, want %q", got, want)
+		}
 
-	if got, want := uint32ToIPv4(rangeConfig.workerEnd).String(), "10.71.22.190"; got != want {
-		t.Fatalf("unexpected workerEnd: got %q, want %q", got, want)
-	}
+		if got, want := rangeConfig.workerEnd.String(), "10.71.22.190"; got != want {
+			t.Fatalf("unexpected workerEnd: got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("test ipv6 prefix 64", func(t *testing.T) {
+		prefix := netip.MustParsePrefix("2001:db8::/64")
+		rangeConfig, err := newIPRange(prefix, 3)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+
+		if got, want := rangeConfig.controlPlaneStart.String(), "2001:db8::2"; got != want {
+			t.Fatalf("unexpected controlPlaneStart: got %q, want %q", got, want)
+		}
+
+		if got, want := rangeConfig.controlPlaneEnd.String(), "2001:db8::4"; got != want {
+			t.Fatalf("unexpected controlPlaneEnd: got %q, want %q", got, want)
+		}
+
+		if got, want := rangeConfig.workerStart.String(), "2001:db8::5"; got != want {
+			t.Fatalf("unexpected workerStart: got %q, want %q", got, want)
+		}
+
+		if got, want := rangeConfig.workerEnd.String(), "2001:db8::ffff:ffff:ffff:ffff"; got != want {
+			t.Fatalf("unexpected workerEnd: got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("test ipv6 prefix 48", func(t *testing.T) {
+		prefix := netip.MustParsePrefix("2001:db8:123::/48")
+		rangeConfig, err := newIPRange(prefix, 1)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+
+		if got, want := rangeConfig.controlPlaneStart.String(), "2001:db8:123::2"; got != want {
+			t.Fatalf("unexpected controlPlaneStart: got %q, want %q", got, want)
+		}
+
+		if got, want := rangeConfig.controlPlaneEnd.String(), "2001:db8:123::2"; got != want {
+			t.Fatalf("unexpected controlPlaneEnd: got %q, want %q", got, want)
+		}
+
+		if got, want := rangeConfig.workerStart.String(), "2001:db8:123::3"; got != want {
+			t.Fatalf("unexpected workerStart: got %q, want %q", got, want)
+		}
+
+		if got, want := rangeConfig.workerEnd.String(), "2001:db8:123:ffff:ffff:ffff:ffff:ffff"; got != want {
+			t.Fatalf("unexpected workerEnd: got %q, want %q", got, want)
+		}
+	})
 }
 
 func TestNextAvailableIPRoleSeparation(t *testing.T) {
 	t.Parallel()
 
-	rangeConfig, err := newIPv4Range(netip.MustParsePrefix("10.71.22.160/27"), 4)
+	rangeConfig, err := newIPRange(netip.MustParsePrefix("10.71.22.160/27"), 4)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	inUse := map[uint32]struct{}{}
+	inUse := map[netip.Addr]struct{}{}
 
 	cp1, err := nextAvailableIP(true, inUse, rangeConfig)
 	if err != nil {
@@ -90,7 +140,7 @@ func TestNextAvailableIPRoleSeparation(t *testing.T) {
 		t.Fatalf("unexpected first cp ip: got %q, want %q", got, want)
 	}
 
-	inUse[ipv4ToUint32(cp1)] = struct{}{}
+	inUse[cp1] = struct{}{}
 
 	worker1, err := nextAvailableIP(false, inUse, rangeConfig)
 	if err != nil {
@@ -100,7 +150,7 @@ func TestNextAvailableIPRoleSeparation(t *testing.T) {
 		t.Fatalf("unexpected first worker ip: got %q, want %q", got, want)
 	}
 
-	inUse[ipv4ToUint32(worker1)] = struct{}{}
+	inUse[worker1] = struct{}{}
 	worker2, err := nextAvailableIP(false, inUse, rangeConfig)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -113,19 +163,19 @@ func TestNextAvailableIPRoleSeparation(t *testing.T) {
 func TestNextAvailableIPReusesAddressWhenClaimDisappears(t *testing.T) {
 	t.Parallel()
 
-	rangeConfig, err := newIPv4Range(netip.MustParsePrefix("10.71.22.160/27"), 4)
+	rangeConfig, err := newIPRange(netip.MustParsePrefix("10.71.22.160/27"), 4)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	inUse := map[uint32]struct{}{}
+	inUse := map[netip.Addr]struct{}{}
 
 	worker1, err := nextAvailableIP(false, inUse, rangeConfig)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	inUse[ipv4ToUint32(worker1)] = struct{}{}
+	inUse[worker1] = struct{}{}
 	worker2, err := nextAvailableIP(false, inUse, rangeConfig)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -135,7 +185,7 @@ func TestNextAvailableIPReusesAddressWhenClaimDisappears(t *testing.T) {
 		t.Fatalf("unexpected second worker ip: got %q, want %q", got, want)
 	}
 
-	delete(inUse, ipv4ToUint32(worker1))
+	delete(inUse, worker1)
 
 	reused, err := nextAvailableIP(false, inUse, rangeConfig)
 	if err != nil {
@@ -152,20 +202,20 @@ func TestControlPlaneReserveExhaustion(t *testing.T) {
 
 	const controlPlaneReserved = 4
 
-	rangeConfig, err := newIPv4Range(netip.MustParsePrefix("10.71.22.160/27"), controlPlaneReserved)
+	rangeConfig, err := newIPRange(netip.MustParsePrefix("10.71.22.160/27"), controlPlaneReserved)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	inUse := map[uint32]struct{}{}
+	inUse := map[netip.Addr]struct{}{}
 
-	for i := 0; i < controlPlaneReserved; i++ {
+	for i := range controlPlaneReserved {
 		ip, allocErr := nextAvailableIP(true, inUse, rangeConfig)
 		if allocErr != nil {
 			t.Fatalf("expected allocation to succeed on slot %d: %v", i, allocErr)
 		}
 
-		inUse[ipv4ToUint32(ip)] = struct{}{}
+		inUse[ip] = struct{}{}
 	}
 
 	_, err = nextAvailableIP(true, inUse, rangeConfig)
@@ -177,16 +227,16 @@ func TestControlPlaneReserveExhaustion(t *testing.T) {
 func TestNewIPv4RangeHonorsDynamicControlPlaneReserve(t *testing.T) {
 	t.Parallel()
 
-	rangeConfig, err := newIPv4Range(netip.MustParsePrefix("10.71.22.160/27"), 2)
+	rangeConfig, err := newIPRange(netip.MustParsePrefix("10.71.22.160/27"), 2)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
 
-	if got, want := uint32ToIPv4(rangeConfig.controlPlaneEnd).String(), "10.71.22.163"; got != want {
+	if got, want := rangeConfig.controlPlaneEnd.String(), "10.71.22.163"; got != want {
 		t.Fatalf("unexpected controlPlaneEnd for reserve=2: got %q, want %q", got, want)
 	}
 
-	if got, want := uint32ToIPv4(rangeConfig.workerStart).String(), "10.71.22.164"; got != want {
+	if got, want := rangeConfig.workerStart.String(), "10.71.22.164"; got != want {
 		t.Fatalf("unexpected workerStart for reserve=2: got %q, want %q", got, want)
 	}
 }
@@ -418,7 +468,7 @@ func (c *fakeTalosMachineClient) Close() error {
 	return nil
 }
 
-func newInPlaceConfigFixture(t *testing.T, objects ...client.Object) (*DockyardsMachineIPReconciler, *fakeTalosMachineClient) {
+func newInPlaceConfigFixture(t *testing.T, objects ...client.Object) (*ClusterAPIMachineReconciler, *fakeTalosMachineClient) {
 	t.Helper()
 
 	scheme := runtime.NewScheme()
@@ -442,7 +492,7 @@ func newInPlaceConfigFixture(t *testing.T, objects ...client.Object) (*Dockyards
 		WithObjects(objects...).
 		Build()
 
-	return &DockyardsMachineIPReconciler{
+	return &ClusterAPIMachineReconciler{
 		Client:    client,
 		APIReader: client,
 
