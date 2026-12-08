@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.3.0](https://github.com/sudoswedenab/dockyards-kubevirt/compare/v0.2.3...v0.3.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* upsert infraRef into CAPI Cluster
+
+### Features
+
+* add virtual machine apis ([188bb1f](https://github.com/sudoswedenab/dockyards-kubevirt/commit/188bb1ff7c57b71c1f9b36ca6332dcbc219240e8))
+* added config for golangci-lint ([5dfe254](https://github.com/sudoswedenab/dockyards-kubevirt/commit/5dfe254e8be67b89813d0138d809ad9ae557fe4a))
+* replace ipv4 range type with ip range in machine controller ([df9a559](https://github.com/sudoswedenab/dockyards-kubevirt/commit/df9a559918daf3be1e3d41261fa496a3611e0003))
+* upsert infraRef into CAPI Cluster ([0bb4637](https://github.com/sudoswedenab/dockyards-kubevirt/commit/0bb463742ecda78a364be1f508aa8c76a31e405a))
+
+
+### Bug Fixes
+
+* add required labels on nginx workload ([487f5e6](https://github.com/sudoswedenab/dockyards-kubevirt/commit/487f5e65a6d413b53ea78ef97eb9568dddb37a24))
+* add virtualmachine rbac and service ([65f08eb](https://github.com/sudoswedenab/dockyards-kubevirt/commit/65f08eb4bb9a7aa93eed87f4b807ac566834929f))
+* cors when there are multiple allowed domains ([34fcd91](https://github.com/sudoswedenab/dockyards-kubevirt/commit/34fcd914b77186e95aeebea177daccca05ce8bc1))
+* ensure that dockyards-system namespace is loaded correctly ([7ad1aec](https://github.com/sudoswedenab/dockyards-kubevirt/commit/7ad1aecd4ddf1df03b5174dbc1cbc59f473627b2))
+* ensure that we can watch and list dockyards virtualmachines ([bad498c](https://github.com/sudoswedenab/dockyards-kubevirt/commit/bad498ca5ae7a04a4dff06e9fce84184b671e50e))
+* missing virtualmachineinstances/status rbac ([7baceca](https://github.com/sudoswedenab/dockyards-kubevirt/commit/7bacecab0ad7e5ee2d0e7518842770a1b7f842c6))
+* stale use of name virtualmachine where virtualmachineinstances should have been used ([d2a6951](https://github.com/sudoswedenab/dockyards-kubevirt/commit/d2a695149c0e42b58806c366ecd6f94f09aa322a))
+* update checkOrigin to allow passthrough if origin is empty ([bb90bd8](https://github.com/sudoswedenab/dockyards-kubevirt/commit/bb90bd8fb7e7d3fa39e30f0cd3f5aa1081d92045))
+* update status field of virtualmachineinstance after creating it ([61e1b6d](https://github.com/sudoswedenab/dockyards-kubevirt/commit/61e1b6da284be563add5e1f378b57a9f6b61aad8))
+
 ## [0.2.3](https://github.com/sudoswedenab/dockyards-kubevirt/compare/v0.2.2...v0.2.3) (2026-09-29)
 
 
