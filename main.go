@@ -62,7 +62,6 @@ type reconcilerOptions struct {
 func main() {
 	var recOpts reconcilerOptions
 	var metricsBindAddress string
-	var dockyardsSystemNamespace string
 	var configMap string
 	var enableReconcilers bool
 	pflag.StringVar(&recOpts.gatewayName, "gateway-name", "", "gateway name")
@@ -119,7 +118,7 @@ func main() {
 	configManagerOptions := []dyconfig.ConfigManagerOption{
 		dyconfig.WithLogger(logger),
 	}
-	dockyardsConfig, err := dyconfig.NewConfigManager(mgr, client.ObjectKey{Namespace: dockyardsSystemNamespace, Name: configMap}, configManagerOptions...)
+	dockyardsConfig, err := dyconfig.NewConfigManager(mgr, client.ObjectKey{Namespace: recOpts.dockyardsSystemNamespace, Name: configMap}, configManagerOptions...)
 	if err != nil {
 		slogr.Error(err, "error getting dockyards config")
 
@@ -136,7 +135,7 @@ func main() {
 
 	publicMux := http.NewServeMux()
 
-	api, err := apiv1.NewAPI(mgr, dockyardsConfig, dockyardsSystemNamespace)
+	api, err := apiv1.NewAPI(mgr, dockyardsConfig, recOpts.dockyardsSystemNamespace)
 	if err != nil {
 		slogr.Error(err, "error creating api")
 
