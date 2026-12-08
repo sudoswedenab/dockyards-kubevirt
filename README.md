@@ -174,19 +174,41 @@ Notes:
 - Keep the config compatibility version at `v1.12` while upgrading the OS to `v1.13`; advance the contract separately after the nodes have upgraded.
 - `installImage.url` above remains a CDI boot-disk image URL for provisioning VMs; it is not the installer image used to upgrade a running node.
 - Invalid non-empty annotation values fail reconciliation (no silent fallback).
-- Worker Talos templates are immutable; when the effective Talos config changes, the controller creates a new `TalosConfigTemplate` revision and updates `MachineDeployment` to reference it.
+- With `--enable-in-place-updates`, worker Talos templates are immutable: when the effective Talos config changes, the controller creates a new `TalosConfigTemplate` revision and updates `MachineDeployment` to reference it. Without the flag the template is updated in place, as before, and no rollout starts. See [In-place updates](#in-place-updates).
 
-#### External node IP configuration on running machines
+#### In-place updates
 
-When a CAPI Machine is already running and its generated Talos bootstrap configuration is missing its allocated external IP, the machine IP controller patches the bootstrap Secret and updates only the address in the active Talos configuration. Existing routes and other machine configuration documents are preserved. The active Talos configuration is read before every apply, and the address is only applied when it differs from the allocated one. Successfully applied addresses are recorded on the IPAM claim (`status.appliedConfigHash`) for observability; the hash is not used to skip checks.
+Everything that exists for Cluster API in-place updates is behind the `--enable-in-place-updates` controller flag. **Without it the controller behaves as it did before in-place updates**, and the Talos version and installer image annotations above only act when you set them:
 
-Address repair also runs while a Cluster API in-place update is pending. The controller reads the active Talos configuration on every check, repairs missing addresses with `NO_REBOOT`, and preserves CABPT's bootstrap config-hash annotation and installer configuration. A matching previously applied hash does not suppress checking the current address. While the update is pending, checks repeat every five seconds and any error leaves the claim Pending with reason `RetryingIPConfiguration`. Outside an update, temporarily unreachable nodes (connection failures and timeouts) also remain Pending with that reason and are retried every ten seconds; only permanent errors, such as an invalid configuration or a missing talosconfig secret, set the claim to Failed. A successfully repaired IPAM claim can be Ready while its Machine is still Updating.
+| | Without the flag (default) | With the flag |
+|---|---|---|
+| A running machine gets its external address late | The bootstrap data is patched and the machine is deleted, so that the machine that replaces it boots with the address. One machine of a role is replaced at a time. | The address is added to the running node in place, see below. |
+| The Talos API of a running node | Never contacted. | Contacted only when needed, see below. |
+| Worker `TalosConfigTemplate` | Updated in place. No revisions, no rollout. | A new immutable revision per change, which `MachineDeployment` moves to. |
+| Worker `MachineDeployment` rollout budget | Left alone. | `maxSurge: 0` and `maxUnavailable: 1`. |
+
+If you turn the flag off after it was on, a worker pool that moved to a template revision stays on it and the template is updated in place, so turning it off never rolls the workers. A rollout budget of exactly `maxSurge: 0` and `maxUnavailable: 1` is put back to the standard `maxSurge: 1` and `maxUnavailable: 0`. Any other budget is left as it is.
+
+CAPI's `InPlaceUpdates` and `RuntimeSDK` feature gates and the CABPT runtime extension must also be enabled; unsupported changes can still require replacement.
+
+##### External node IP configuration on running machines
+
+With the flag, a running machine that is missing its allocated external IP gets it in place. The machine IP controller patches the bootstrap Secret and updates only the address in the active Talos configuration. Existing routes and other machine configuration documents are preserved, and the apply uses `NO_REBOOT`.
+
+The node is contacted only when there is a reason to:
+
+- **A Cluster API in-place update is pending** for the machine, shown by the update markers on its Machine or TalosConfig. The active Talos configuration is read on every check, whether or not it was repaired before, since CABPT may reapply a regenerated configuration without the address. Checks repeat every five seconds, and any error leaves the claim Pending with reason `RetryingIPConfiguration`. CABPT's bootstrap config-hash annotation and installer configuration are preserved.
+- **The configuration has not been applied yet**: the claim has no recorded `status.appliedConfigHash`, or it differs from the hash of the current bootstrap data, or the claim is not Ready. This covers an address allocated late, a claim made before the hash was recorded, and a regeneration that lands just after an update has finished.
+
+Otherwise nothing is done. A machine whose recorded configuration is current needs no call to the node and no live read: it is decided from the cache. The hash covers the interface, the address, CABPT's config-hash annotation and the bootstrap data.
+
+Outside an update, temporarily unreachable nodes (connection failures and timeouts) also remain Pending with reason `RetryingIPConfiguration` and are retried every ten seconds. Only permanent errors, such as an invalid configuration or a missing talosconfig secret, set the claim to Failed. A successfully repaired claim can be Ready while its Machine is still Updating.
 
 This is automatic address repair, not atomic preservation: a concurrent CABPT apply can briefly remove the address again. Route restoration remains managed by the LinkConfig controller in `dockyards-talos`.
 
-#### Worker in-place update rollout budget
+##### Worker rollout budget
 
-The `--enable-in-place-updates` controller flag configures worker MachineDeployments to use `maxSurge: 0` and `maxUnavailable: 1`, allowing Cluster API to update existing eligible Machines in place without first creating a temporary surge Machine. When disabled (the binary default), the controller restores the standard rollout budget of `maxSurge: 1` and `maxUnavailable: 0`. CAPI's `InPlaceUpdates` and `RuntimeSDK` feature gates and the CABPT runtime extension must also be enabled; unsupported changes can still require replacement.
+With the flag, worker MachineDeployments use `maxSurge: 0` and `maxUnavailable: 1`, which lets Cluster API update existing eligible Machines in place without first creating a temporary surge Machine.
 
 #### Per-cluster network interface multiqueue
 
