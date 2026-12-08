@@ -193,7 +193,7 @@ CAPI's `InPlaceUpdates` and `RuntimeSDK` feature gates and the CABPT runtime ext
 
 ##### External node IP configuration on running machines
 
-With the flag, a running machine that is missing its allocated external IP gets it in place. The machine IP controller patches the bootstrap Secret and updates only the address in the active Talos configuration. Existing routes and other machine configuration documents are preserved, and the apply uses `NO_REBOOT`.
+With the flag, a running machine that is missing its allocated external IP gets it in place. The Cluster API machine controller (`ClusterAPIMachineReconciler`) patches the bootstrap Secret and updates only the address in the active Talos configuration. Existing routes and other machine configuration documents are preserved, and the apply uses `NO_REBOOT`.
 
 The node is contacted only when there is a reason to:
 

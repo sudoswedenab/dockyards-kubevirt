@@ -57,16 +57,16 @@ func (f *machineIPFixture) bootstrapHasAddress(t *testing.T) bool {
 	return strings.Contains(string(secret.Data["value"]), "address: "+f.role.cidr())
 }
 
-// TestMachineIPReconcileGuardRails covers the states a machine passes through
+// TestClusterAPIMachineReconcileGuardRails covers the states a machine passes through
 // before, or instead of, a successful repair. None of them may reach the Talos
 // API, and each must leave the claim and the requeue as documented.
-func TestMachineIPReconcileGuardRails(t *testing.T) {
+func TestClusterAPIMachineReconcileGuardRails(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileGuardRails)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileGuardRails)
 }
 
-func testMachineIPReconcileGuardRails(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileGuardRails(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	tests := map[string]struct {

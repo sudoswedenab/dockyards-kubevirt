@@ -53,16 +53,16 @@ func (f *machineIPFixture) bootstrapResourceVersion(t *testing.T) string {
 	return secret.ResourceVersion
 }
 
-// TestMachineIPReconcileAfterTheNodeAppliedButTheAnswerWasLost covers a timeout
+// TestClusterAPIMachineReconcileAfterTheNodeAppliedButTheAnswerWasLost covers a timeout
 // that hits after the node accepted the configuration. The next reconcile must
 // find the address already in place instead of applying again.
-func TestMachineIPReconcileAfterTheNodeAppliedButTheAnswerWasLost(t *testing.T) {
+func TestClusterAPIMachineReconcileAfterTheNodeAppliedButTheAnswerWasLost(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileAfterTheNodeAppliedButTheAnswerWasLost)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileAfterTheNodeAppliedButTheAnswerWasLost)
 }
 
-func testMachineIPReconcileAfterTheNodeAppliedButTheAnswerWasLost(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileAfterTheNodeAppliedButTheAnswerWasLost(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	f := newMachineIPFixtureFor(t, role)
@@ -97,16 +97,16 @@ func testMachineIPReconcileAfterTheNodeAppliedButTheAnswerWasLost(t *testing.T, 
 	f.requireClaimApplied(t)
 }
 
-// TestMachineIPReconcileWhenRecordingTheResultFails covers the claim status write
+// TestClusterAPIMachineReconcileWhenRecordingTheResultFails covers the claim status write
 // failing after the node was configured. The next reconcile must record the
 // result without configuring the node a second time.
-func TestMachineIPReconcileWhenRecordingTheResultFails(t *testing.T) {
+func TestClusterAPIMachineReconcileWhenRecordingTheResultFails(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileWhenRecordingTheResultFails)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileWhenRecordingTheResultFails)
 }
 
-func testMachineIPReconcileWhenRecordingTheResultFails(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileWhenRecordingTheResultFails(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	f := newMachineIPFixtureFor(t, role)
@@ -154,16 +154,16 @@ func testMachineIPReconcileWhenRecordingTheResultFails(t *testing.T, role machin
 	f.requireClaimApplied(t)
 }
 
-// TestMachineIPReconcileAfterTheNodeWasUnreachable covers the node call failing
+// TestClusterAPIMachineReconcileAfterTheNodeWasUnreachable covers the node call failing
 // after the bootstrap Secret was already patched. Retrying must not patch the
 // Secret again.
-func TestMachineIPReconcileAfterTheNodeWasUnreachable(t *testing.T) {
+func TestClusterAPIMachineReconcileAfterTheNodeWasUnreachable(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileAfterTheNodeWasUnreachable)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileAfterTheNodeWasUnreachable)
 }
 
-func testMachineIPReconcileAfterTheNodeWasUnreachable(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileAfterTheNodeWasUnreachable(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	f := newMachineIPFixtureFor(t, role)

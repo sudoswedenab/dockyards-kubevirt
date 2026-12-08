@@ -256,13 +256,13 @@ func (f *machineIPFixture) storedClaim(t *testing.T) *dockyardskubevirtv1.Dockya
 	return stored
 }
 
-func TestMachineIPReconcileRepairsRunningNodeThroughProductionTalosClient(t *testing.T) {
+func TestClusterAPIMachineReconcileRepairsRunningNodeThroughProductionTalosClient(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileRepairsRunningNodeThroughProductionTalosClient)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileRepairsRunningNodeThroughProductionTalosClient)
 }
 
-func testMachineIPReconcileRepairsRunningNodeThroughProductionTalosClient(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileRepairsRunningNodeThroughProductionTalosClient(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	f := newMachineIPFixtureFor(t, role)
@@ -317,13 +317,13 @@ func testMachineIPReconcileRepairsRunningNodeThroughProductionTalosClient(t *tes
 	}
 }
 
-func TestMachineIPReconcileTalosFailuresAgainstFakeNode(t *testing.T) {
+func TestClusterAPIMachineReconcileTalosFailuresAgainstFakeNode(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileTalosFailuresAgainstFakeNode)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileTalosFailuresAgainstFakeNode)
 }
 
-func testMachineIPReconcileTalosFailuresAgainstFakeNode(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileTalosFailuresAgainstFakeNode(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	tests := map[string]struct {

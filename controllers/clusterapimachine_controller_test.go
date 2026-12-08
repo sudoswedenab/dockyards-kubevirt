@@ -662,7 +662,7 @@ routes:
 	}
 }
 
-func TestMachineIPReconcileRepairsBootstrapAndActiveConfigDuringUpdate(t *testing.T) {
+func TestClusterAPIMachineReconcileRepairsBootstrapAndActiveConfigDuringUpdate(t *testing.T) {
 	t.Parallel()
 
 	for _, failure := range []string{"none", "read", "apply", "connect"} {
@@ -908,7 +908,7 @@ func TestIsTransientTalosError(t *testing.T) {
 	}
 }
 
-func TestMachineIPReconcileClassifiesTalosErrorsOutsideUpdate(t *testing.T) {
+func TestClusterAPIMachineReconcileClassifiesTalosErrorsOutsideUpdate(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]struct {

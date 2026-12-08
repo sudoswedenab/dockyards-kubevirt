@@ -184,7 +184,7 @@ func (f *machineIPFixture) bootstrapHash(t *testing.T) string {
 	return secret.Annotations[talosInPlaceConfigHashAnnotation]
 }
 
-// TestMachineIPRepairThroughAnInPlaceUpdate follows one Machine through an
+// TestClusterAPIMachineRepairThroughAnInPlaceUpdate follows one Machine through an
 // in-place update as CABPT and Cluster API drive it, with the reconcile that runs
 // at each step:
 //
@@ -195,13 +195,13 @@ func (f *machineIPFixture) bootstrapHash(t *testing.T) string {
 //  4. an apply of the bootstrap data now keeps the address, so nothing is repaired
 //  5. a second regeneration is repaired again
 //  6. the update ends, and the controller stops polling
-func TestMachineIPRepairThroughAnInPlaceUpdate(t *testing.T) {
+func TestClusterAPIMachineRepairThroughAnInPlaceUpdate(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPRepairThroughAnInPlaceUpdate)
+	forEachMachineIPRole(t, testClusterAPIMachineRepairThroughAnInPlaceUpdate)
 }
 
-func testMachineIPRepairThroughAnInPlaceUpdate(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineRepairThroughAnInPlaceUpdate(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	f := newMachineIPFixtureFor(t, role)
@@ -305,17 +305,17 @@ func (f *machineIPFixture) currentMachine(t *testing.T) *clusterv1.Machine {
 	return machine
 }
 
-// TestMachineIPReconcileOfAnUpToDateMachineDoesNoWork checks what a converged
+// TestClusterAPIMachineReconcileOfAnUpToDateMachineDoesNoWork checks what a converged
 // machine costs. During an update every machine is looked at every few seconds,
 // so a pass that finds nothing to do must not write to the API server or
 // configure the node.
-func TestMachineIPReconcileOfAnUpToDateMachineDoesNoWork(t *testing.T) {
+func TestClusterAPIMachineReconcileOfAnUpToDateMachineDoesNoWork(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileOfAnUpToDateMachineDoesNoWork)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileOfAnUpToDateMachineDoesNoWork)
 }
 
-func testMachineIPReconcileOfAnUpToDateMachineDoesNoWork(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileOfAnUpToDateMachineDoesNoWork(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	for name, updating := range map[string]bool{"during an update": true, "outside an update": false} {
@@ -358,16 +358,16 @@ func testMachineIPReconcileOfAnUpToDateMachineDoesNoWork(t *testing.T, role mach
 	}
 }
 
-// TestMachineIPReconcileMovesAClaimToANewAddress changes the address a running
+// TestClusterAPIMachineReconcileMovesAClaimToANewAddress changes the address a running
 // machine is claimed to have. The old managed address must go, and what the node
 // has configured for itself on the same interface must stay.
-func TestMachineIPReconcileMovesAClaimToANewAddress(t *testing.T) {
+func TestClusterAPIMachineReconcileMovesAClaimToANewAddress(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileMovesAClaimToANewAddress)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileMovesAClaimToANewAddress)
 }
 
-func testMachineIPReconcileMovesAClaimToANewAddress(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileMovesAClaimToANewAddress(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	newAddress := role.movedAddress
@@ -437,18 +437,18 @@ func (f *machineIPFixture) currentBootstrap(t *testing.T) []byte {
 	return secret.Data["value"]
 }
 
-// TestMachineIPReconcileAllocatesFromTheRolesRangeAndRepairs starts without a
+// TestClusterAPIMachineReconcileAllocatesFromTheRolesRangeAndRepairs starts without a
 // claim. The controller must create it for the machine's role, allocate an
 // address from that role's range, and then configure the node with it. Control
 // plane and worker machines draw from separate ranges, so a worker must never get
 // one of the addresses held back for the control plane.
-func TestMachineIPReconcileAllocatesFromTheRolesRangeAndRepairs(t *testing.T) {
+func TestClusterAPIMachineReconcileAllocatesFromTheRolesRangeAndRepairs(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileAllocatesFromTheRolesRangeAndRepairs)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileAllocatesFromTheRolesRangeAndRepairs)
 }
 
-func testMachineIPReconcileAllocatesFromTheRolesRangeAndRepairs(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileAllocatesFromTheRolesRangeAndRepairs(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	f := newMachineIPFixtureFor(t, role)

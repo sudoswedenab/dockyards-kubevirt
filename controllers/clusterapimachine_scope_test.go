@@ -43,13 +43,13 @@ func (f *machineIPFixture) requireNodeContacts(t *testing.T, expected int, when 
 
 // ---- with in-place updates enabled ----
 
-func TestMachineIPReconcileContactsTheNodeOnlyWhenRelevant(t *testing.T) {
+func TestClusterAPIMachineReconcileContactsTheNodeOnlyWhenRelevant(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileContactsTheNodeOnlyWhenRelevant)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileContactsTheNodeOnlyWhenRelevant)
 }
 
-func testMachineIPReconcileContactsTheNodeOnlyWhenRelevant(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileContactsTheNodeOnlyWhenRelevant(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	f := newMachineIPFixtureFor(t, role)
@@ -99,17 +99,17 @@ func testMachineIPReconcileContactsTheNodeOnlyWhenRelevant(t *testing.T, role ma
 	}
 }
 
-// TestMachineIPReconcileRepairsConfigurationThatChangedAfterTheUpdate covers the
+// TestClusterAPIMachineReconcileRepairsConfigurationThatChangedAfterTheUpdate covers the
 // end of an update. CABPT's last regeneration can land after the markers are gone,
 // and the repair must still happen once, because the recorded configuration is no
 // longer the current one.
-func TestMachineIPReconcileRepairsConfigurationThatChangedAfterTheUpdate(t *testing.T) {
+func TestClusterAPIMachineReconcileRepairsConfigurationThatChangedAfterTheUpdate(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileRepairsConfigurationThatChangedAfterTheUpdate)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileRepairsConfigurationThatChangedAfterTheUpdate)
 }
 
-func testMachineIPReconcileRepairsConfigurationThatChangedAfterTheUpdate(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileRepairsConfigurationThatChangedAfterTheUpdate(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	f := newMachineIPFixtureFor(t, role)
@@ -147,16 +147,16 @@ func testMachineIPReconcileRepairsConfigurationThatChangedAfterTheUpdate(t *test
 	f.requireNodeContacts(t, before+1, "after the repair")
 }
 
-// TestMachineIPReconcileChecksAMachineOnceThatWasRecordedByAnOlderVersion covers a
+// TestClusterAPIMachineReconcileChecksAMachineOnceThatWasRecordedByAnOlderVersion covers a
 // running machine whose claim has no recorded hash, as claims made before it was
 // recorded do. It is checked once, and then left alone.
-func TestMachineIPReconcileChecksAMachineOnceThatWasRecordedByAnOlderVersion(t *testing.T) {
+func TestClusterAPIMachineReconcileChecksAMachineOnceThatWasRecordedByAnOlderVersion(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileChecksAMachineOnceThatWasRecordedByAnOlderVersion)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileChecksAMachineOnceThatWasRecordedByAnOlderVersion)
 }
 
-func testMachineIPReconcileChecksAMachineOnceThatWasRecordedByAnOlderVersion(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileChecksAMachineOnceThatWasRecordedByAnOlderVersion(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	f := newMachineIPFixtureFor(t, role)
@@ -186,17 +186,17 @@ func testMachineIPReconcileChecksAMachineOnceThatWasRecordedByAnOlderVersion(t *
 	f.requireClaimApplied(t)
 }
 
-// TestMachineIPReconcileDoesNotSkipAClaimThatIsStillRetrying covers a repair that
+// TestClusterAPIMachineReconcileDoesNotSkipAClaimThatIsStillRetrying covers a repair that
 // failed during an update, leaving the claim Pending with the hash of the last
 // good apply. When the update ends the claim must be looked at again and not be
 // taken for current just because the hash still matches.
-func TestMachineIPReconcileDoesNotSkipAClaimThatIsStillRetrying(t *testing.T) {
+func TestClusterAPIMachineReconcileDoesNotSkipAClaimThatIsStillRetrying(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileDoesNotSkipAClaimThatIsStillRetrying)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileDoesNotSkipAClaimThatIsStillRetrying)
 }
 
-func testMachineIPReconcileDoesNotSkipAClaimThatIsStillRetrying(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileDoesNotSkipAClaimThatIsStillRetrying(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	f := newMachineIPFixtureFor(t, role)
@@ -258,17 +258,17 @@ func (f *machineIPFixture) machineExists(t *testing.T) bool {
 	return true
 }
 
-// TestMachineIPReconcileReplacesARunningMachineWithoutInPlaceUpdates is how a
+// TestClusterAPIMachineReconcileReplacesARunningMachineWithoutInPlaceUpdates is how a
 // machine whose address is allocated late is handled without in-place updates: the
 // bootstrap data gets the address and the machine is deleted, so that the one that
 // replaces it boots with it. The node is never contacted.
-func TestMachineIPReconcileReplacesARunningMachineWithoutInPlaceUpdates(t *testing.T) {
+func TestClusterAPIMachineReconcileReplacesARunningMachineWithoutInPlaceUpdates(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileReplacesARunningMachineWithoutInPlaceUpdates)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileReplacesARunningMachineWithoutInPlaceUpdates)
 }
 
-func testMachineIPReconcileReplacesARunningMachineWithoutInPlaceUpdates(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileReplacesARunningMachineWithoutInPlaceUpdates(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	f := newMachineIPFixtureWithoutInPlaceUpdates(t, role)
@@ -301,15 +301,15 @@ func testMachineIPReconcileReplacesARunningMachineWithoutInPlaceUpdates(t *testi
 	}
 }
 
-// TestMachineIPReconcileWaitsForAMachineOfTheSameRoleThatIsDeleting keeps the old
+// TestClusterAPIMachineReconcileWaitsForAMachineOfTheSameRoleThatIsDeleting keeps the old
 // rule that one machine of a role is replaced at a time.
-func TestMachineIPReconcileWaitsForAMachineOfTheSameRoleThatIsDeleting(t *testing.T) {
+func TestClusterAPIMachineReconcileWaitsForAMachineOfTheSameRoleThatIsDeleting(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileWaitsForAMachineOfTheSameRoleThatIsDeleting)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileWaitsForAMachineOfTheSameRoleThatIsDeleting)
 }
 
-func testMachineIPReconcileWaitsForAMachineOfTheSameRoleThatIsDeleting(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileWaitsForAMachineOfTheSameRoleThatIsDeleting(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	for name, sameRole := range map[string]bool{"same role": true, "other role": false} {
@@ -352,16 +352,16 @@ func testMachineIPReconcileWaitsForAMachineOfTheSameRoleThatIsDeleting(t *testin
 	}
 }
 
-// TestMachineIPReconcileOnlyPatchesAMachineThatHasNotStarted is the normal case:
+// TestClusterAPIMachineReconcileOnlyPatchesAMachineThatHasNotStarted is the normal case:
 // a machine that is not running yet is not deleted, it simply boots with the
 // address.
-func TestMachineIPReconcileOnlyPatchesAMachineThatHasNotStarted(t *testing.T) {
+func TestClusterAPIMachineReconcileOnlyPatchesAMachineThatHasNotStarted(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileOnlyPatchesAMachineThatHasNotStarted)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileOnlyPatchesAMachineThatHasNotStarted)
 }
 
-func testMachineIPReconcileOnlyPatchesAMachineThatHasNotStarted(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileOnlyPatchesAMachineThatHasNotStarted(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	f := newMachineIPFixtureWithoutInPlaceUpdates(t, role)
@@ -379,15 +379,15 @@ func testMachineIPReconcileOnlyPatchesAMachineThatHasNotStarted(t *testing.T, ro
 	f.requireNodeContacts(t, 0, "for a machine that has not started")
 }
 
-// TestMachineIPReconcileLeavesAMachineAloneThatAlreadyHasItsAddress covers the
+// TestClusterAPIMachineReconcileLeavesAMachineAloneThatAlreadyHasItsAddress covers the
 // steady state without in-place updates: nothing is patched, deleted or contacted.
-func TestMachineIPReconcileLeavesAMachineAloneThatAlreadyHasItsAddress(t *testing.T) {
+func TestClusterAPIMachineReconcileLeavesAMachineAloneThatAlreadyHasItsAddress(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileLeavesAMachineAloneThatAlreadyHasItsAddress)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileLeavesAMachineAloneThatAlreadyHasItsAddress)
 }
 
-func testMachineIPReconcileLeavesAMachineAloneThatAlreadyHasItsAddress(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileLeavesAMachineAloneThatAlreadyHasItsAddress(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	f := newMachineIPFixtureWithoutInPlaceUpdates(t, role)
@@ -422,16 +422,16 @@ func testMachineIPReconcileLeavesAMachineAloneThatAlreadyHasItsAddress(t *testin
 	f.requireNodeContacts(t, 0, "without in-place updates")
 }
 
-// TestMachineIPReconcileWithoutInPlaceUpdatesIgnoresUpdateMarkers makes sure the
+// TestClusterAPIMachineReconcileWithoutInPlaceUpdatesIgnoresUpdateMarkers makes sure the
 // update markers do nothing unless in-place updates are enabled: the node is not
 // contacted and no polling starts.
-func TestMachineIPReconcileWithoutInPlaceUpdatesIgnoresUpdateMarkers(t *testing.T) {
+func TestClusterAPIMachineReconcileWithoutInPlaceUpdatesIgnoresUpdateMarkers(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileWithoutInPlaceUpdatesIgnoresUpdateMarkers)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileWithoutInPlaceUpdatesIgnoresUpdateMarkers)
 }
 
-func testMachineIPReconcileWithoutInPlaceUpdatesIgnoresUpdateMarkers(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileWithoutInPlaceUpdatesIgnoresUpdateMarkers(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	f := newMachineIPFixtureWithoutInPlaceUpdates(t, role)
@@ -456,18 +456,18 @@ func testMachineIPReconcileWithoutInPlaceUpdatesIgnoresUpdateMarkers(t *testing.
 
 }
 
-// TestMachineIPReconcileTrustsLiveObjectsOverTheCache makes the cached Machine out
+// TestClusterAPIMachineReconcileTrustsLiveObjectsOverTheCache makes the cached Machine out
 // of date, as it can be just after a machine starts or an update begins. The
 // shortcut then cannot say the machine is current, and the live objects decide
 // instead: a machine whose configuration is recorded as applied is still left
 // alone.
-func TestMachineIPReconcileTrustsLiveObjectsOverTheCache(t *testing.T) {
+func TestClusterAPIMachineReconcileTrustsLiveObjectsOverTheCache(t *testing.T) {
 	t.Parallel()
 
-	forEachMachineIPRole(t, testMachineIPReconcileTrustsLiveObjectsOverTheCache)
+	forEachMachineIPRole(t, testClusterAPIMachineReconcileTrustsLiveObjectsOverTheCache)
 }
 
-func testMachineIPReconcileTrustsLiveObjectsOverTheCache(t *testing.T, role machineIPRole) {
+func testClusterAPIMachineReconcileTrustsLiveObjectsOverTheCache(t *testing.T, role machineIPRole) {
 	t.Helper()
 
 	f := newMachineIPFixtureFor(t, role)
