@@ -16,7 +16,6 @@ package v1alpha1
 
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
 )
 
 // DockyardsIPAMClaimSpec defines the requested network allocation for a machine interface.
@@ -44,7 +43,7 @@ type DockyardsIPAMClaimStatus struct {
 }
 
 // +kubebuilder:object:root=true
-// +kubebuilder:resource:path=ipamclaims,scope=Namespaced,categories=dockyards
+// +kubebuilder:resource:path=ipamclaims,singular=ipamclaim,scope=Namespaced,categories=dockyards
 // +kubebuilder:printcolumn:name="Address",type=string,JSONPath=".spec.address"
 // +kubebuilder:printcolumn:name="Subnet",type=string,JSONPath=".spec.subnet"
 // +kubebuilder:printcolumn:name="Status",type=string,JSONPath=".status.phase"
@@ -69,63 +68,4 @@ type DockyardsIPAMClaimList struct {
 	metav1.ListMeta `json:"metadata,omitempty"`
 	// Items contains the list of DockyardsIPAMClaim resources.
 	Items []DockyardsIPAMClaim `json:"items"`
-}
-
-func (in *DockyardsIPAMClaim) DeepCopyInto(out *DockyardsIPAMClaim) {
-	*out = *in
-	out.TypeMeta = in.TypeMeta
-	in.ObjectMeta.DeepCopyInto(&out.ObjectMeta)
-	out.Spec = in.Spec
-	out.Status = in.Status
-}
-
-func (in *DockyardsIPAMClaim) DeepCopy() *DockyardsIPAMClaim {
-	if in == nil {
-		return nil
-	}
-
-	out := new(DockyardsIPAMClaim)
-	in.DeepCopyInto(out)
-
-	return out
-}
-
-func (in *DockyardsIPAMClaim) DeepCopyObject() runtime.Object {
-	if c := in.DeepCopy(); c != nil {
-		return c
-	}
-
-	return nil
-}
-
-func (in *DockyardsIPAMClaimList) DeepCopyInto(out *DockyardsIPAMClaimList) {
-	*out = *in
-	out.TypeMeta = in.TypeMeta
-	in.ListMeta.DeepCopyInto(&out.ListMeta)
-	if in.Items != nil {
-		in, out := &in.Items, &out.Items
-		*out = make([]DockyardsIPAMClaim, len(*in))
-		for i := range *in {
-			(*in)[i].DeepCopyInto(&(*out)[i])
-		}
-	}
-}
-
-func (in *DockyardsIPAMClaimList) DeepCopy() *DockyardsIPAMClaimList {
-	if in == nil {
-		return nil
-	}
-
-	out := new(DockyardsIPAMClaimList)
-	in.DeepCopyInto(out)
-
-	return out
-}
-
-func (in *DockyardsIPAMClaimList) DeepCopyObject() runtime.Object {
-	if c := in.DeepCopy(); c != nil {
-		return c
-	}
-
-	return nil
 }
