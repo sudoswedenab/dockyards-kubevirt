@@ -38,7 +38,6 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	kerrors "k8s.io/apimachinery/pkg/util/errors"
-	"k8s.io/utils/ptr"
 	kubevirtv1 "kubevirt.io/api/core/v1"
 	cdiv1 "kubevirt.io/containerized-data-importer-api/pkg/apis/core/v1beta1"
 	providerv1 "sigs.k8s.io/cluster-api-provider-kubevirt/api/v1alpha1"
@@ -258,7 +257,7 @@ func (r *DockyardsNodePoolReconciler) reconcileMachineTemplate(ctx context.Conte
 
 		if r.UseBlockStorage {
 			for _, dvt := range dataVolumeTemplates {
-				dvt.Spec.PVC.VolumeMode = ptr.To(corev1.PersistentVolumeBlock)
+				dvt.Spec.PVC.VolumeMode = new(corev1.PersistentVolumeBlock)
 			}
 		}
 
@@ -308,7 +307,7 @@ func (r *DockyardsNodePoolReconciler) reconcileMachineTemplate(ctx context.Conte
 			}
 
 			if r.UseBlockStorage {
-				dataVolumeTemplate.Spec.PVC.VolumeMode = ptr.To(corev1.PersistentVolumeBlock)
+				dataVolumeTemplate.Spec.PVC.VolumeMode = new(corev1.PersistentVolumeBlock)
 			}
 
 			dataVolumeTemplates = append(dataVolumeTemplates, dataVolumeTemplate)
@@ -382,7 +381,7 @@ func (r *DockyardsNodePoolReconciler) reconcileMachineTemplate(ctx context.Conte
 
 		machineTemplate.Spec.Template.Spec.VirtualMachineTemplate.Spec = kubevirtv1.VirtualMachineSpec{
 			DataVolumeTemplates: dataVolumeTemplates,
-			RunStrategy:         ptr.To(kubevirtv1.RunStrategyAlways),
+			RunStrategy:         new(kubevirtv1.RunStrategyAlways),
 			Template: &kubevirtv1.VirtualMachineInstanceTemplateSpec{
 				Spec: kubevirtv1.VirtualMachineInstanceSpec{
 					Domain: kubevirtv1.DomainSpec{
@@ -399,7 +398,7 @@ func (r *DockyardsNodePoolReconciler) reconcileMachineTemplate(ctx context.Conte
 							Guest: memory,
 						},
 					},
-					EvictionStrategy: ptr.To(kubevirtv1.EvictionStrategyLiveMigrate),
+					EvictionStrategy: new(kubevirtv1.EvictionStrategyLiveMigrate),
 					Volumes:          volumes,
 					Networks:         networks,
 				},
@@ -556,7 +555,7 @@ func (r *DockyardsNodePoolReconciler) reconcileCustomTalosInstallerDataSource(
 		}
 
 		if r.UseBlockStorage {
-			dataVolume.Spec.Storage.VolumeMode = ptr.To(corev1.PersistentVolumeBlock)
+			dataVolume.Spec.Storage.VolumeMode = new(corev1.PersistentVolumeBlock)
 		}
 
 		if storageClassName != nil {

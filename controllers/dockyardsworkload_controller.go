@@ -26,7 +26,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
-	"k8s.io/utils/ptr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/cluster-api/controllers/clustercache"
 	"sigs.k8s.io/cluster-api/util/conditions"
@@ -284,7 +283,7 @@ func (r *DockyardsWorkloadReconciler) Reconcile(ctx context.Context, req ctrl.Re
 							BackendRef: gatewayapiv1.BackendRef{
 								BackendObjectReference: gatewayapiv1.BackendObjectReference{
 									Name: gatewayapiv1.ObjectName(serviceName),
-									Port: ptr.To(gatewayapiv1.PortNumber(80)),
+									Port: new(gatewayapiv1.PortNumber(80)),
 								},
 							},
 						},
@@ -335,7 +334,7 @@ func (r *DockyardsWorkloadReconciler) Reconcile(ctx context.Context, req ctrl.Re
 						{
 							BackendObjectReference: gatewayapiv1.BackendObjectReference{
 								Name: gatewayapiv1.ObjectName(serviceName),
-								Port: ptr.To(gatewayapiv1.PortNumber(443)),
+								Port: new(gatewayapiv1.PortNumber(443)),
 							},
 						},
 					},

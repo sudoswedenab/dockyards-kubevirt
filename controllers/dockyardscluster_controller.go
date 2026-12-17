@@ -32,7 +32,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	kerrors "k8s.io/apimachinery/pkg/util/errors"
-	"k8s.io/utils/ptr"
 	providerv1 "sigs.k8s.io/cluster-api-provider-kubevirt/api/v1alpha1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -401,7 +400,7 @@ func (r *DockyardsClusterReconciler) reconcileTLSRoute(ctx context.Context, dock
 					{
 						BackendObjectReference: gatewayapiv1.BackendObjectReference{
 							Name: gatewayapiv1.ObjectName(dockyardsCluster.Name + "-lb"),
-							Port: ptr.To(gatewayapiv1.PortNumber(6443)),
+							Port: new(gatewayapiv1.PortNumber(6443)),
 						},
 					},
 				},

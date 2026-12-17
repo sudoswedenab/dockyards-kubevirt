@@ -22,7 +22,6 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/utils/ptr"
 	cdiv1 "kubevirt.io/containerized-data-importer-api/pkg/apis/core/v1beta1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -115,7 +114,7 @@ func (r *DockyardsReleaseReconciler) reconcileDataVolume(ctx context.Context, re
 		}
 
 		if r.UseBlockStorage {
-			dataVolume.Spec.Storage.VolumeMode = ptr.To(corev1.PersistentVolumeBlock)
+			dataVolume.Spec.Storage.VolumeMode = new(corev1.PersistentVolumeBlock)
 		}
 
 		if r.DataVolumeStorageClassName != nil {
