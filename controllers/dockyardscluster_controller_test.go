@@ -33,7 +33,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/utils/ptr"
 	providerv1 "sigs.k8s.io/cluster-api-provider-kubevirt/api/v1alpha1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -136,7 +135,7 @@ func TestResolveClusterGatewayParentReference(t *testing.T) {
 
 		fallback := gatewayapiv1.ParentReference{
 			Name:      gatewayapiv1.ObjectName("default-gw"),
-			Namespace: ptr.To(gatewayapiv1.Namespace("default-system")),
+			Namespace: new(gatewayapiv1.Namespace("default-system")),
 		}
 
 		resolved, err := resolveClusterGatewayParentReference(&dockyardsv1.Cluster{
@@ -181,7 +180,7 @@ func TestDockyardsClusterReconciler_ReconcileTLSRouteUsesResolvedParentRef(t *te
 
 	parentRef := gatewayapiv1.ParentReference{
 		Name:      gatewayapiv1.ObjectName("shared-gw"),
-		Namespace: ptr.To(gatewayapiv1.Namespace("gateway-system")),
+		Namespace: new(gatewayapiv1.Namespace("gateway-system")),
 	}
 
 	_, err := r.reconcileTLSRoute(context.Background(), &cluster, parentRef)
@@ -356,7 +355,7 @@ func TestDockyardsClusterReconciler_ReconcileKubevirtClusterOwnerReferences(t *t
 		{
 			name: "preserves non-controller capi owner without writes",
 			setup: func(cluster *providerv1.KubevirtCluster) {
-				cluster.OwnerReferences[1].Controller = ptr.To(false)
+				cluster.OwnerReferences[1].Controller = new(false)
 				cluster.OwnerReferences[1].BlockOwnerDeletion = nil
 			},
 		},
@@ -377,7 +376,7 @@ func TestDockyardsClusterReconciler_ReconcileKubevirtClusterOwnerReferences(t *t
 			name: "repairs dockyards owner without replacing other owners",
 			mutate: func(cluster *providerv1.KubevirtCluster) {
 				cluster.OwnerReferences[0].UID = "stale-dockyards-uid"
-				cluster.OwnerReferences[0].BlockOwnerDeletion = ptr.To(false)
+				cluster.OwnerReferences[0].BlockOwnerDeletion = new(false)
 			},
 			expectedPatches: 1,
 		},
@@ -427,15 +426,15 @@ func TestDockyardsClusterReconciler_ReconcileKubevirtClusterOwnerReferences(t *t
 							Kind:               dockyardsv1.ClusterKind,
 							Name:               dockyardsCluster.Name,
 							UID:                dockyardsCluster.UID,
-							BlockOwnerDeletion: ptr.To(true),
+							BlockOwnerDeletion: new(true),
 						},
 						{
 							APIVersion:         clusterv1.GroupVersion.String(),
 							Kind:               "Cluster",
 							Name:               capiCluster.Name,
 							UID:                capiCluster.UID,
-							Controller:         ptr.To(true),
-							BlockOwnerDeletion: ptr.To(true),
+							Controller:         new(true),
+							BlockOwnerDeletion: new(true),
 						},
 						{
 							APIVersion: "example.com/v1",
@@ -698,7 +697,7 @@ func TestDockyardsClusterReconciler_ReconcileIngressNginx(t *testing.T) {
 				WorkloadTemplateRef: &corev1.TypedObjectReference{
 					Kind:      dockyardsv1.WorkloadTemplateKind,
 					Name:      "ingress-nginx",
-					Namespace: ptr.To("dockyards-public"),
+					Namespace: new("dockyards-public"),
 				},
 			},
 		}
@@ -737,7 +736,7 @@ func TestDockyardsClusterReconciler_ReconcileIngressNginx(t *testing.T) {
 			Status: gatewayapiv1.GatewayStatus{
 				Addresses: []gatewayapiv1.GatewayStatusAddress{
 					{
-						Type:  ptr.To(gatewayapiv1.IPAddressType),
+						Type:  new(gatewayapiv1.IPAddressType),
 						Value: "1.2.3.4",
 					},
 				},
@@ -775,7 +774,7 @@ func TestDockyardsClusterReconciler_ReconcileIngressNginx(t *testing.T) {
 				WorkloadTemplateRef: &corev1.TypedObjectReference{
 					Kind:      dockyardsv1.WorkloadTemplateKind,
 					Name:      "ingress-nginx",
-					Namespace: ptr.To("dockyards-public"),
+					Namespace: new("dockyards-public"),
 				},
 				Input: &apiextensionsv1.JSON{
 					Raw: []byte(`{"service":{"loadBalancerIP":"1.2.3.4"}}`),

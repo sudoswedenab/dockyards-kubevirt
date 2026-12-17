@@ -36,7 +36,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/utils/ptr"
 	kubevirtv1 "kubevirt.io/api/core/v1"
 	cdiv1 "kubevirt.io/containerized-data-importer-api/pkg/apis/core/v1beta1"
 	providerv1 "sigs.k8s.io/cluster-api-provider-kubevirt/api/v1alpha1"
@@ -393,7 +392,7 @@ func TestDockyardsNodePoolReconciler_ReconcileMachineTemplate(t *testing.T) {
 					Spec: providerv1.KubevirtMachineSpec{
 						VirtualMachineTemplate: providerv1.VirtualMachineTemplateSpec{
 							Spec: kubevirtv1.VirtualMachineSpec{
-								RunStrategy: ptr.To(kubevirtv1.RunStrategyAlways),
+								RunStrategy: new(kubevirtv1.RunStrategyAlways),
 								Template: &kubevirtv1.VirtualMachineInstanceTemplateSpec{
 									Spec: kubevirtv1.VirtualMachineInstanceSpec{
 										Domain: kubevirtv1.DomainSpec{
@@ -419,13 +418,13 @@ func TestDockyardsNodePoolReconciler_ReconcileMachineTemplate(t *testing.T) {
 														},
 													},
 												},
-												NetworkInterfaceMultiQueue: ptr.To(true),
+												NetworkInterfaceMultiQueue: new(true),
 											},
 											Memory: &kubevirtv1.Memory{
-												Guest: ptr.To(resource.MustParse("2Gi")),
+												Guest: new(resource.MustParse("2Gi")),
 											},
 										},
-										EvictionStrategy: ptr.To(kubevirtv1.EvictionStrategyLiveMigrate),
+										EvictionStrategy: new(kubevirtv1.EvictionStrategyLiveMigrate),
 										Volumes: []kubevirtv1.Volume{
 											{
 												Name: "boot",
@@ -467,7 +466,7 @@ func TestDockyardsNodePoolReconciler_ReconcileMachineTemplate(t *testing.T) {
 													},
 												},
 												StorageClassName: &dataVolumeStorageClassName,
-												VolumeMode:       ptr.To(corev1.PersistentVolumeBlock),
+												VolumeMode:       new(corev1.PersistentVolumeBlock),
 											},
 										},
 									},
@@ -1020,7 +1019,7 @@ func TestDockyardsNodePoolReconciler_ReconcileMachineTemplate(t *testing.T) {
 					corev1.ResourceStorage: resource.MustParse("8G"),
 				},
 				NodeClassRef: &corev1.TypedObjectReference{
-					APIGroup: ptr.To(dockyardsv1.GroupVersion.Group),
+					APIGroup: new(dockyardsv1.GroupVersion.Group),
 					Kind:     dockyardsv1.NodeClassKind,
 					Name:     nodeClass.Name,
 				},
@@ -1075,7 +1074,7 @@ func TestDockyardsNodePoolReconciler_ReconcileMachineTemplate(t *testing.T) {
 					corev1.ResourceStorage: resource.MustParse("8G"),
 				},
 				NodeClassRef: &corev1.TypedObjectReference{
-					APIGroup: ptr.To(dockyardsv1.GroupVersion.Group),
+					APIGroup: new(dockyardsv1.GroupVersion.Group),
 					Kind:     dockyardsv1.NodeClassKind,
 					Name:     "missing-nodeclass",
 				},
@@ -1203,7 +1202,7 @@ func TestDockyardsNodePoolReconciler_ReconcileMachineTemplate(t *testing.T) {
 							},
 						},
 						StorageClassName: &dataVolumeStorageClassName,
-						VolumeMode:       ptr.To(corev1.PersistentVolumeBlock),
+						VolumeMode:       new(corev1.PersistentVolumeBlock),
 					},
 				},
 			},
@@ -1225,7 +1224,7 @@ func TestDockyardsNodePoolReconciler_ReconcileMachineTemplate(t *testing.T) {
 							},
 						},
 						StorageClassName: &dataVolumeStorageClassName,
-						VolumeMode:       ptr.To(corev1.PersistentVolumeBlock),
+						VolumeMode:       new(corev1.PersistentVolumeBlock),
 					},
 				},
 			},
@@ -1255,7 +1254,7 @@ func TestDockyardsNodePoolReconciler_ReconcileMachineTemplate(t *testing.T) {
 					Spec: providerv1.KubevirtMachineSpec{
 						VirtualMachineTemplate: providerv1.VirtualMachineTemplateSpec{
 							Spec: kubevirtv1.VirtualMachineSpec{
-								RunStrategy: ptr.To(kubevirtv1.RunStrategyAlways),
+								RunStrategy: new(kubevirtv1.RunStrategyAlways),
 								Template: &kubevirtv1.VirtualMachineInstanceTemplateSpec{
 									Spec: kubevirtv1.VirtualMachineInstanceSpec{
 										Domain: kubevirtv1.DomainSpec{
@@ -1272,13 +1271,13 @@ func TestDockyardsNodePoolReconciler_ReconcileMachineTemplate(t *testing.T) {
 														},
 													},
 												},
-												NetworkInterfaceMultiQueue: ptr.To(true),
+												NetworkInterfaceMultiQueue: new(true),
 											},
 											Memory: &kubevirtv1.Memory{
-												Guest: ptr.To(resource.MustParse("2Gi")),
+												Guest: new(resource.MustParse("2Gi")),
 											},
 										},
-										EvictionStrategy: ptr.To(kubevirtv1.EvictionStrategyLiveMigrate),
+										EvictionStrategy: new(kubevirtv1.EvictionStrategyLiveMigrate),
 										Volumes:          volumes,
 										Networks: []kubevirtv1.Network{
 											{
@@ -1912,7 +1911,7 @@ func TestDockyardsNodePoolReconciler_ReconcileTalosControlPlane(t *testing.T) {
 					CertSANs: []string{owner.Status.APIEndpoint.Host},
 				},
 				Network: talospatchv1.ClusterNetworkConfig{
-					CNI: talospatchv1.CNIConfig{Name: ptr.To("none")},
+					CNI: talospatchv1.CNIConfig{Name: new("none")},
 				},
 			},
 		})
@@ -3289,7 +3288,7 @@ func TestDockyardsNodePoolReconciler_ReconcileTalosConfigTemplate(t *testing.T) 
 				Discovery: talospatchv1.ClusterDiscoveryConfig{
 					Registries: talospatchv1.DiscoveryRegistriesConfig{
 						Service: talospatchv1.RegistryServiceConfig{
-							Disabled: ptr.To(true),
+							Disabled: new(true),
 						},
 					},
 				},
@@ -3478,7 +3477,7 @@ func TestDockyardsNodePoolReconciler_ReconcileMachineTemplateMultus(t *testing.T
 														},
 													},
 												},
-												NetworkInterfaceMultiQueue: ptr.To(true),
+												NetworkInterfaceMultiQueue: new(true),
 											},
 											Memory: actual.Spec.Template.Spec.VirtualMachineTemplate.Spec.Template.Spec.Domain.Memory,
 										},
@@ -3585,7 +3584,7 @@ func TestDockyardsNodePoolReconciler_ReconcileMachineTemplateMultus(t *testing.T
 														},
 													},
 												},
-												NetworkInterfaceMultiQueue: ptr.To(true),
+												NetworkInterfaceMultiQueue: new(true),
 											},
 											Memory: actual.Spec.Template.Spec.VirtualMachineTemplate.Spec.Template.Spec.Domain.Memory,
 										},
@@ -3697,7 +3696,7 @@ func TestDockyardsNodePoolReconciler_ReconcileMachineTemplateMultus(t *testing.T
 														},
 													},
 												},
-												NetworkInterfaceMultiQueue: ptr.To(true),
+												NetworkInterfaceMultiQueue: new(true),
 											},
 											Memory: actual.Spec.Template.Spec.VirtualMachineTemplate.Spec.Template.Spec.Domain.Memory,
 										},

@@ -28,7 +28,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/utils/ptr"
 	cdiv1 "kubevirt.io/containerized-data-importer-api/pkg/apis/core/v1beta1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -143,7 +142,7 @@ func TestDockyardsReleaseReconciler_ReconcileDataVolume(t *testing.T) {
 		}
 
 		release.Status.LatestVersion = "v1.2.3"
-		release.Status.LatestURL = ptr.To("http://localhost:1234/testing/openstack-amd64.raw.xz")
+		release.Status.LatestURL = new("http://localhost:1234/testing/openstack-amd64.raw.xz")
 
 		_, err = reconciler.reconcileDataVolume(ctx, &release)
 		if err != nil {
@@ -202,7 +201,7 @@ func TestDockyardsReleaseReconciler_ReconcileDataVolume(t *testing.T) {
 						},
 					},
 					StorageClassName: &dataVolumeStorageClassName,
-					VolumeMode:       ptr.To(corev1.PersistentVolumeBlock),
+					VolumeMode:       new(corev1.PersistentVolumeBlock),
 				},
 			},
 		}
@@ -272,7 +271,7 @@ func TestDockyardsReleaseReconciler_ReconcileDataVolume(t *testing.T) {
 		}
 
 		release.Status.LatestVersion = "v1.2.3"
-		release.Status.LatestURL = ptr.To("http://localhost:1234/testing/openstack-amd64.raw.xz")
+		release.Status.LatestURL = new("http://localhost:1234/testing/openstack-amd64.raw.xz")
 
 		_, err = nonBlockReconciler.reconcileDataVolume(ctx, &release)
 		if err != nil {

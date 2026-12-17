@@ -17,7 +17,6 @@ require (
 	k8s.io/apiextensions-apiserver v0.37.0
 	k8s.io/apimachinery v0.37.1
 	k8s.io/client-go v0.37.1
-	k8s.io/utils v0.0.0-20260626114624-be93311217bd
 	kubevirt.io/api v1.9.1
 	kubevirt.io/client-go v1.9.1
 	kubevirt.io/containerized-data-importer-api v1.64.0
@@ -117,6 +116,7 @@ require (
 	k8s.io/klog/v2 v2.140.0 // indirect
 	k8s.io/kube-openapi v0.31.0 // indirect
 	k8s.io/streaming v0.37.1 // indirect
+	k8s.io/utils v0.0.0-20260626114624-be93311217bd // indirect
 	kubevirt.io/controller-lifecycle-operator-sdk/api v0.2.4 // indirect
 	sigs.k8s.io/controller-runtime/tools/setup-envtest v0.0.0-20250220230227-13450ba9d760 // indirect
 	sigs.k8s.io/controller-tools v0.14.0 // indirect
