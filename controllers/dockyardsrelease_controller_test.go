@@ -33,6 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
+	"sigs.k8s.io/controller-runtime/pkg/metrics/server"
 )
 
 func TestDockyardsReleaseReconciler_ReconcileDataVolume(t *testing.T) {
@@ -86,7 +87,12 @@ func TestDockyardsReleaseReconciler_ReconcileDataVolume(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	mgr, err := manager.New(cfg, manager.Options{Scheme: scheme})
+	mgr, err := manager.New(cfg, manager.Options{
+		Scheme: scheme,
+		Metrics: server.Options{
+			BindAddress: "0",
+		},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
