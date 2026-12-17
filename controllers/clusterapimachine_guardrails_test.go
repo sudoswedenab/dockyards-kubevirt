@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1alpha3"
+	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -108,7 +108,7 @@ func testClusterAPIMachineReconcileGuardRails(t *testing.T, role machineIPRole) 
 		},
 		"TalosConfig has no bootstrap data yet": {
 			mutate: func(t *testing.T, f *machineIPFixture) {
-				mutateObject(t, f, f.talosConfig, func(c *bootstrapv1.TalosConfig) { c.Status.DataSecretName = nil })
+				mutateObject(t, f, f.talosConfig, func(c *bootstrapv1.TalosConfig) { c.Status.DataSecretName = "" })
 			},
 			expectedRequeue:          5 * time.Second,
 			expectedPhase:            ipamClaimPhasePending,

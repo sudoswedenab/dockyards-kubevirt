@@ -28,8 +28,8 @@ import (
 	"github.com/fluxcd/pkg/runtime/conditions"
 	"github.com/fluxcd/pkg/runtime/patch"
 	networkv1 "github.com/k8snetworkplumbingwg/network-attachment-definition-client/pkg/apis/k8s.cni.cncf.io/v1"
-	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1alpha3"
-	controlplanev1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1alpha3"
+	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	controlplanev1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta1"
 	talosconfig "github.com/siderolabs/talos/pkg/machinery/config"
 	"github.com/sudoswedenab/dockyards-backend/api/apiutil"
 	dyconfig "github.com/sudoswedenab/dockyards-backend/api/config"
@@ -1140,11 +1140,10 @@ func (r *DockyardsNodePoolReconciler) reconcileTalosControlPlane(ctx context.Con
 			talosControlPlane.Spec.Replicas = dockyardsNodePool.Spec.Replicas
 		}
 
-		talosControlPlane.Spec.InfrastructureTemplate = corev1.ObjectReference{
-			APIVersion: providerv1.GroupVersion.String(),
-			Kind:       "KubevirtMachineTemplate",
-			Name:       dockyardsNodePool.Name,
-			Namespace:  dockyardsNodePool.Namespace,
+		talosControlPlane.Spec.MachineTemplate.Spec.InfrastructureRef = clusterv1.ContractVersionedObjectReference{
+			APIGroup: providerv1.GroupVersion.Group,
+			Kind:     "KubevirtMachineTemplate",
+			Name:     dockyardsNodePool.Name,
 		}
 
 		talosControlPlane.Spec.ControlPlaneConfig = controlplanev1.ControlPlaneConfig{

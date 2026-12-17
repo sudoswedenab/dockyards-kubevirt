@@ -15,13 +15,14 @@
 package controllers
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 
-	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1alpha3"
-	bootstrapv1beta1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
-	controlplanev1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1alpha3"
-	controlplanev1beta1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta1"
+	bootstrapv1alpha3 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1alpha3"
+	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	controlplanev1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	runtimehooksv1 "sigs.k8s.io/cluster-api/api/runtime/hooks/v1alpha1"
@@ -64,8 +65,8 @@ func TestContractCAPIRuntimeHooks(t *testing.T) {
 func TestContractCABPTConfigHashAnnotation(t *testing.T) {
 	t.Parallel()
 
-	if talosInPlaceConfigHashAnnotation != bootstrapv1beta1.InPlaceConfigHashAnnotation {
-		t.Errorf("config hash annotation: ours %q, CABPT %q", talosInPlaceConfigHashAnnotation, bootstrapv1beta1.InPlaceConfigHashAnnotation)
+	if talosInPlaceConfigHashAnnotation != bootstrapv1.InPlaceConfigHashAnnotation {
+		t.Errorf("config hash annotation: ours %q, CABPT %q", talosInPlaceConfigHashAnnotation, bootstrapv1.InPlaceConfigHashAnnotation)
 	}
 }
 
@@ -123,7 +124,7 @@ func TestContractUpdateInProgressDetection(t *testing.T) {
 
 			// Whatever CABPT treats as an in-place update, we must as well, since
 			// CABPT regenerates the bootstrap data in exactly that case.
-			if bootstrapv1beta1.IsInPlaceUpdate(object) && !hasCAPIUpdateInProgress(object) {
+			if bootstrapv1.IsInPlaceUpdate(object) && !hasCAPIUpdateInProgress(object) {
 				t.Fatal("CABPT sees an in-place update that the repair does not")
 			}
 		})
@@ -145,37 +146,122 @@ func TestContractUpdateInProgressDetection(t *testing.T) {
 	})
 }
 
-// TestContractProviderTypes pins the API groups and kinds the repair matches on.
-// We compile against the v1alpha3 API types, while the providers serve v1beta1,
-// so a rename in either would otherwise only show up on a real cluster.
+// TestContractProviderTypes pins the API versions, groups and kinds we read and
+// write the providers' objects in. We use v1beta1: every CABPT and CACPPT release
+// from v0.9 to v0.13 serves it, while v0.13 no longer serves v1alpha3. The repair
+// matches the bootstrap config reference and the control plane reference on
+// these kinds.
 func TestContractProviderTypes(t *testing.T) {
 	t.Parallel()
 
-	if got, want := bootstrapv1.GroupVersion.Group, bootstrapv1beta1.GroupVersion.Group; got != want {
-		t.Errorf("CABPT API group differs between versions: v1alpha3 %q, v1beta1 %q", got, want)
+	versions := []struct {
+		description string
+		actual      string
+		expected    string
+	}{
+		{"CABPT", bootstrapv1.GroupVersion.String(), "bootstrap.cluster.x-k8s.io/v1beta1"},
+		{"CACPPT", controlplanev1.GroupVersion.String(), "controlplane.cluster.x-k8s.io/v1beta1"},
 	}
 
-	if got, want := controlplanev1.GroupVersion.Group, controlplanev1beta1.GroupVersion.Group; got != want {
-		t.Errorf("CACPPT API group differs between versions: v1alpha3 %q, v1beta1 %q", got, want)
+	for _, version := range versions {
+		if version.actual != version.expected {
+			t.Errorf("%s: expected API version %q, compiled against %q", version.description, version.expected, version.actual)
+		}
 	}
 
-	// The repair matches the bootstrap config reference and the control plane
-	// reference on these kinds.
 	kinds := []struct {
 		description string
 		actual      reflect.Type
 		expected    string
 	}{
-		{"CABPT v1alpha3", reflect.TypeFor[bootstrapv1.TalosConfig](), "TalosConfig"},
-		{"CABPT v1beta1", reflect.TypeFor[bootstrapv1beta1.TalosConfig](), "TalosConfig"},
-		{"CACPPT v1alpha3", reflect.TypeFor[controlplanev1.TalosControlPlane](), "TalosControlPlane"},
-		{"CACPPT v1beta1", reflect.TypeFor[controlplanev1beta1.TalosControlPlane](), "TalosControlPlane"},
+		{"CABPT", reflect.TypeFor[bootstrapv1.TalosConfig](), "TalosConfig"},
+		{"CABPT", reflect.TypeFor[bootstrapv1.TalosConfigTemplate](), "TalosConfigTemplate"},
+		{"CACPPT", reflect.TypeFor[controlplanev1.TalosControlPlane](), "TalosControlPlane"},
 	}
 
 	for _, kind := range kinds {
 		if kind.actual.Name() != kind.expected {
 			t.Errorf("%s: expected kind %q, the type is named %q", kind.description, kind.expected, kind.actual.Name())
 		}
+	}
+}
+
+// TestContractWorkerTalosConfigTemplateNamesKept pins the names of worker
+// TalosConfigTemplate revisions, which are a hash of the JSON of their spec.
+// Revisions were created while we wrote the spec as v1alpha3, and a MachineDeployment
+// refers to its revision by name: if the v1beta1 spec encoded differently, every
+// worker MachineDeployment would get a new revision and roll its machines.
+func TestContractWorkerTalosConfigTemplateNamesKept(t *testing.T) {
+	t.Parallel()
+
+	// Computed with the v1alpha3 TalosConfigSpec, before the move to v1beta1.
+	const revisionNameBeforeV1beta1 = "worker-pool-talos-config-e430139ee772"
+
+	patches := []string{"machine:\n  nodeLabels:\n    pool: worker\n"}
+
+	name, err := workerTalosConfigTemplateRevisionName("worker-pool", bootstrapv1.TalosConfigSpec{
+		GenerateType:     "worker",
+		TalosVersion:     "v1.12",
+		StrategicPatches: patches,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if name != revisionNameBeforeV1beta1 {
+		t.Errorf("revision name changed: was %q, now %q", revisionNameBeforeV1beta1, name)
+	}
+
+	// Every field the two versions share encodes the same, set or not.
+	value := apiextensionsv1.JSON{Raw: []byte(`{"key":"value"}`)}
+
+	specs := map[string]struct {
+		v1alpha3 bootstrapv1alpha3.TalosConfigSpec
+		v1beta1  bootstrapv1.TalosConfigSpec
+	}{
+		"empty": {},
+		"as we write it": {
+			v1alpha3: bootstrapv1alpha3.TalosConfigSpec{GenerateType: "worker", TalosVersion: "v1.12", StrategicPatches: patches},
+			v1beta1:  bootstrapv1.TalosConfigSpec{GenerateType: "worker", TalosVersion: "v1.12", StrategicPatches: patches},
+		},
+		"every shared field": {
+			v1alpha3: bootstrapv1alpha3.TalosConfigSpec{
+				TalosVersion:     "v1.12",
+				GenerateType:     "worker",
+				Data:             "data",
+				ConfigPatches:    []bootstrapv1alpha3.ConfigPatches{{Op: "add", Path: "/machine/foo", Value: value}},
+				StrategicPatches: patches,
+				Hostname:         bootstrapv1alpha3.HostnameSpec{Source: bootstrapv1alpha3.HostnameSourceMachineName},
+			},
+			v1beta1: bootstrapv1.TalosConfigSpec{
+				TalosVersion:     "v1.12",
+				GenerateType:     "worker",
+				Data:             "data",
+				ConfigPatches:    []bootstrapv1.ConfigPatches{{Op: "add", Path: "/machine/foo", Value: value}},
+				StrategicPatches: patches,
+				Hostname:         bootstrapv1.HostnameSpec{Source: bootstrapv1.HostnameSourceMachineName},
+			},
+		},
+	}
+
+	for name, spec := range specs {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			before, err := json.Marshal(spec.v1alpha3)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			after, err := json.Marshal(spec.v1beta1)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if string(before) != string(after) {
+				t.Errorf("the spec encodes differently:\nv1alpha3 %s\nv1beta1  %s", before, after)
+			}
+		})
 	}
 }
 

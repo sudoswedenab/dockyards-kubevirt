@@ -27,8 +27,8 @@ import (
 	"github.com/go-logr/logr"
 	"github.com/google/go-cmp/cmp"
 	networkv1 "github.com/k8snetworkplumbingwg/network-attachment-definition-client/pkg/apis/k8s.cni.cncf.io/v1"
-	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1alpha3"
-	controlplanev1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1alpha3"
+	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	controlplanev1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta1"
 	dyconfig "github.com/sudoswedenab/dockyards-backend/api/config"
 	dockyardsv1 "github.com/sudoswedenab/dockyards-backend/api/v1alpha3"
 	talospatchv1 "github.com/sudoswedenab/dockyards-kubevirt/internal/talospatch/v1alpha1"
@@ -1810,11 +1810,14 @@ func TestDockyardsNodePoolReconciler_ReconcileTalosControlPlane(t *testing.T) {
 						StrategicPatches: []string{string(configPatch)},
 					},
 				},
-				InfrastructureTemplate: corev1.ObjectReference{
-					APIVersion: providerv1.GroupVersion.String(),
-					Kind:       "KubevirtMachineTemplate",
-					Name:       nodePool.Name,
-					Namespace:  nodePool.Namespace,
+				MachineTemplate: controlplanev1.TalosControlPlaneMachineTemplate{
+					Spec: controlplanev1.TalosControlPlaneMachineTemplateSpec{
+						InfrastructureRef: clusterv1.ContractVersionedObjectReference{
+							APIGroup: providerv1.GroupVersion.Group,
+							Kind:     "KubevirtMachineTemplate",
+							Name:     nodePool.Name,
+						},
+					},
 				},
 			},
 		}
@@ -2070,11 +2073,14 @@ func TestDockyardsNodePoolReconciler_ReconcileTalosControlPlane(t *testing.T) {
 						StrategicPatches: []string{string(labelsPatch), string(configPatch)},
 					},
 				},
-				InfrastructureTemplate: corev1.ObjectReference{
-					APIVersion: providerv1.GroupVersion.String(),
-					Kind:       "KubevirtMachineTemplate",
-					Name:       nodePool.Name,
-					Namespace:  nodePool.Namespace,
+				MachineTemplate: controlplanev1.TalosControlPlaneMachineTemplate{
+					Spec: controlplanev1.TalosControlPlaneMachineTemplateSpec{
+						InfrastructureRef: clusterv1.ContractVersionedObjectReference{
+							APIGroup: providerv1.GroupVersion.Group,
+							Kind:     "KubevirtMachineTemplate",
+							Name:     nodePool.Name,
+						},
+					},
 				},
 			},
 		}
@@ -2176,11 +2182,14 @@ func TestDockyardsNodePoolReconciler_ReconcileTalosControlPlane(t *testing.T) {
 						StrategicPatches: []string{string(taintsPatch), string(configPatch)},
 					},
 				},
-				InfrastructureTemplate: corev1.ObjectReference{
-					APIVersion: providerv1.GroupVersion.String(),
-					Kind:       "KubevirtMachineTemplate",
-					Name:       nodePool.Name,
-					Namespace:  nodePool.Namespace,
+				MachineTemplate: controlplanev1.TalosControlPlaneMachineTemplate{
+					Spec: controlplanev1.TalosControlPlaneMachineTemplateSpec{
+						InfrastructureRef: clusterv1.ContractVersionedObjectReference{
+							APIGroup: providerv1.GroupVersion.Group,
+							Kind:     "KubevirtMachineTemplate",
+							Name:     nodePool.Name,
+						},
+					},
 				},
 			},
 		}
@@ -2387,11 +2396,14 @@ func TestDockyardsNodePoolReconciler_ReconcileTalosControlPlane(t *testing.T) {
 						TalosVersion:     "v1.12",
 					},
 				},
-				InfrastructureTemplate: corev1.ObjectReference{
-					APIVersion: providerv1.GroupVersion.String(),
-					Kind:       "KubevirtMachineTemplate",
-					Name:       nodePool.Name,
-					Namespace:  nodePool.Namespace,
+				MachineTemplate: controlplanev1.TalosControlPlaneMachineTemplate{
+					Spec: controlplanev1.TalosControlPlaneMachineTemplateSpec{
+						InfrastructureRef: clusterv1.ContractVersionedObjectReference{
+							APIGroup: providerv1.GroupVersion.Group,
+							Kind:     "KubevirtMachineTemplate",
+							Name:     nodePool.Name,
+						},
+					},
 				},
 			},
 		}
@@ -2508,11 +2520,14 @@ func TestDockyardsNodePoolReconciler_ReconcileTalosControlPlane(t *testing.T) {
 						TalosVersion: "v1.12",
 					},
 				},
-				InfrastructureTemplate: corev1.ObjectReference{
-					APIVersion: providerv1.GroupVersion.String(),
-					Kind:       "KubevirtMachineTemplate",
-					Name:       nodePool.Name,
-					Namespace:  nodePool.Namespace,
+				MachineTemplate: controlplanev1.TalosControlPlaneMachineTemplate{
+					Spec: controlplanev1.TalosControlPlaneMachineTemplateSpec{
+						InfrastructureRef: clusterv1.ContractVersionedObjectReference{
+							APIGroup: providerv1.GroupVersion.Group,
+							Kind:     "KubevirtMachineTemplate",
+							Name:     nodePool.Name,
+						},
+					},
 				},
 			},
 		}
@@ -2645,11 +2660,14 @@ func TestDockyardsNodePoolReconciler_ReconcileTalosControlPlane(t *testing.T) {
 						TalosVersion: "v1.12",
 					},
 				},
-				InfrastructureTemplate: corev1.ObjectReference{
-					APIVersion: providerv1.GroupVersion.String(),
-					Kind:       "KubevirtMachineTemplate",
-					Name:       nodePool.Name,
-					Namespace:  nodePool.Namespace,
+				MachineTemplate: controlplanev1.TalosControlPlaneMachineTemplate{
+					Spec: controlplanev1.TalosControlPlaneMachineTemplateSpec{
+						InfrastructureRef: clusterv1.ContractVersionedObjectReference{
+							APIGroup: providerv1.GroupVersion.Group,
+							Kind:     "KubevirtMachineTemplate",
+							Name:     nodePool.Name,
+						},
+					},
 				},
 			},
 		}
@@ -2763,11 +2781,14 @@ func TestDockyardsNodePoolReconciler_ReconcileTalosControlPlane(t *testing.T) {
 						TalosVersion: "v1.12",
 					},
 				},
-				InfrastructureTemplate: corev1.ObjectReference{
-					APIVersion: providerv1.GroupVersion.String(),
-					Kind:       "KubevirtMachineTemplate",
-					Name:       nodePool.Name,
-					Namespace:  nodePool.Namespace,
+				MachineTemplate: controlplanev1.TalosControlPlaneMachineTemplate{
+					Spec: controlplanev1.TalosControlPlaneMachineTemplateSpec{
+						InfrastructureRef: clusterv1.ContractVersionedObjectReference{
+							APIGroup: providerv1.GroupVersion.Group,
+							Kind:     "KubevirtMachineTemplate",
+							Name:     nodePool.Name,
+						},
+					},
 				},
 			},
 		}
@@ -2881,11 +2902,14 @@ func TestDockyardsNodePoolReconciler_ReconcileTalosControlPlane(t *testing.T) {
 						TalosVersion: "v1.12",
 					},
 				},
-				InfrastructureTemplate: corev1.ObjectReference{
-					APIVersion: providerv1.GroupVersion.String(),
-					Kind:       "KubevirtMachineTemplate",
-					Name:       nodePool.Name,
-					Namespace:  nodePool.Namespace,
+				MachineTemplate: controlplanev1.TalosControlPlaneMachineTemplate{
+					Spec: controlplanev1.TalosControlPlaneMachineTemplateSpec{
+						InfrastructureRef: clusterv1.ContractVersionedObjectReference{
+							APIGroup: providerv1.GroupVersion.Group,
+							Kind:     "KubevirtMachineTemplate",
+							Name:     nodePool.Name,
+						},
+					},
 				},
 			},
 		}
@@ -3003,11 +3027,14 @@ func TestDockyardsNodePoolReconciler_ReconcileTalosControlPlane(t *testing.T) {
 						TalosVersion: "v1.12",
 					},
 				},
-				InfrastructureTemplate: corev1.ObjectReference{
-					APIVersion: providerv1.GroupVersion.String(),
-					Kind:       "KubevirtMachineTemplate",
-					Name:       nodePool.Name,
-					Namespace:  nodePool.Namespace,
+				MachineTemplate: controlplanev1.TalosControlPlaneMachineTemplate{
+					Spec: controlplanev1.TalosControlPlaneMachineTemplateSpec{
+						InfrastructureRef: clusterv1.ContractVersionedObjectReference{
+							APIGroup: providerv1.GroupVersion.Group,
+							Kind:     "KubevirtMachineTemplate",
+							Name:     nodePool.Name,
+						},
+					},
 				},
 			},
 		}

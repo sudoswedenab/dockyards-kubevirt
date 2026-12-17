@@ -25,8 +25,8 @@ import (
 	"testing"
 	"time"
 
-	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1alpha3"
-	controlplanev1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1alpha3"
+	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	controlplanev1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta1"
 	machineapi "github.com/siderolabs/talos/pkg/machinery/api/machine"
 	dockyardsv1 "github.com/sudoswedenab/dockyards-backend/api/v1alpha3"
 	dockyardskubevirtv1 "github.com/sudoswedenab/dockyards-kubevirt/api/v1alpha1"
@@ -702,7 +702,7 @@ func TestClusterAPIMachineReconcileRepairsBootstrapAndActiveConfigDuringUpdate(t
 			}
 			talosConfig := &bootstrapv1.TalosConfig{
 				ObjectMeta: metav1.ObjectMeta{Name: "machine-a-config", Namespace: "default", Annotations: map[string]string{clusterv1.UpdateInProgressAnnotation: ""}},
-				Status:     bootstrapv1.TalosConfigStatus{DataSecretName: ptr.To("machine-a-bootstrap-data")},
+				Status:     bootstrapv1.TalosConfigStatus{DataSecretName: "machine-a-bootstrap-data"},
 			}
 			secret := &corev1.Secret{
 				ObjectMeta: metav1.ObjectMeta{Name: "machine-a-bootstrap-data", Namespace: "default", Annotations: map[string]string{talosInPlaceConfigHashAnnotation: "cabpt-hash"}},
@@ -964,7 +964,7 @@ func TestClusterAPIMachineReconcileClassifiesTalosErrorsOutsideUpdate(t *testing
 			}
 			talosConfig := &bootstrapv1.TalosConfig{
 				ObjectMeta: metav1.ObjectMeta{Name: "machine-a-config", Namespace: "default"},
-				Status:     bootstrapv1.TalosConfigStatus{DataSecretName: ptr.To("machine-a-bootstrap-data")},
+				Status:     bootstrapv1.TalosConfigStatus{DataSecretName: "machine-a-bootstrap-data"},
 			}
 			secret := &corev1.Secret{
 				ObjectMeta: metav1.ObjectMeta{Name: "machine-a-bootstrap-data", Namespace: "default"},

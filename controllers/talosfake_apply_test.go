@@ -22,8 +22,8 @@ import (
 	"testing"
 	"time"
 
-	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1alpha3"
-	controlplanev1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1alpha3"
+	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	controlplanev1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta1"
 	machineapi "github.com/siderolabs/talos/pkg/machinery/api/machine"
 	"github.com/siderolabs/talos/pkg/machinery/config/configloader"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
@@ -159,7 +159,7 @@ func newMachineIPFixtureFor(t *testing.T, role machineIPRole) *machineIPFixture 
 	}
 	talosConfig := &bootstrapv1.TalosConfig{
 		ObjectMeta: metav1.ObjectMeta{Name: "machine-a-config", Namespace: "default"},
-		Status:     bootstrapv1.TalosConfigStatus{DataSecretName: ptr.To("machine-a-bootstrap-data")},
+		Status:     bootstrapv1.TalosConfigStatus{DataSecretName: "machine-a-bootstrap-data"},
 	}
 	secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: "machine-a-bootstrap-data", Namespace: "default"},

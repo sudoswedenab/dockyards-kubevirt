@@ -29,8 +29,8 @@ import (
 	"time"
 
 	"github.com/cosi-project/runtime/pkg/resource"
-	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1alpha3"
-	controlplanev1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1alpha3"
+	bootstrapv1 "github.com/siderolabs/cluster-api-bootstrap-provider-talos/api/v1beta1"
+	controlplanev1 "github.com/siderolabs/cluster-api-control-plane-provider-talos/api/v1beta1"
 	machineapi "github.com/siderolabs/talos/pkg/machinery/api/machine"
 	talosclient "github.com/siderolabs/talos/pkg/machinery/client"
 	talosconfig "github.com/siderolabs/talos/pkg/machinery/client/config"
@@ -221,7 +221,7 @@ func (r *ClusterAPIMachineReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		return ctrl.Result{}, err
 	}
 
-	if talosConfig.Status.DataSecretName == nil {
+	if talosConfig.Status.DataSecretName == "" {
 		if statusErr := r.setClaimStatus(ctx, claim, ipamClaimPhasePending, "WaitingForBootstrapData", "waiting for Talos bootstrap data to be generated"); statusErr != nil {
 			return ctrl.Result{}, statusErr
 		}
@@ -235,7 +235,7 @@ func (r *ClusterAPIMachineReconciler) Reconcile(ctx context.Context, req ctrl.Re
 	}
 
 	bootstrapDataSecret := &corev1.Secret{}
-	bootstrapDataSecretKey := types.NamespacedName{Namespace: machine.Namespace, Name: *talosConfig.Status.DataSecretName}
+	bootstrapDataSecretKey := types.NamespacedName{Namespace: machine.Namespace, Name: talosConfig.Status.DataSecretName}
 	if err := reader.Get(ctx, bootstrapDataSecretKey, bootstrapDataSecret); err != nil {
 		if apierrors.IsNotFound(err) {
 			return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
@@ -410,12 +410,12 @@ func (r *ClusterAPIMachineReconciler) inPlaceConfigurationIsCurrent(
 		return false
 	}
 
-	if talosConfig.Status.DataSecretName == nil || hasCAPIUpdateInProgress(machine, &talosConfig) {
+	if talosConfig.Status.DataSecretName == "" || hasCAPIUpdateInProgress(machine, &talosConfig) {
 		return false
 	}
 
 	var secret corev1.Secret
-	if err := r.Get(ctx, types.NamespacedName{Namespace: machine.Namespace, Name: *talosConfig.Status.DataSecretName}, &secret); err != nil {
+	if err := r.Get(ctx, types.NamespacedName{Namespace: machine.Namespace, Name: talosConfig.Status.DataSecretName}, &secret); err != nil {
 		return false
 	}
 
@@ -462,12 +462,12 @@ func (r *ClusterAPIMachineReconciler) reconcileBootstrapDataWithoutInPlaceUpdate
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
-	if talosConfig.Status.DataSecretName == nil {
+	if talosConfig.Status.DataSecretName == "" {
 		return ctrl.Result{RequeueAfter: 5 * time.Second}, nil
 	}
 
 	bootstrapDataSecret := &corev1.Secret{}
-	bootstrapDataSecretKey := types.NamespacedName{Namespace: machine.Namespace, Name: *talosConfig.Status.DataSecretName}
+	bootstrapDataSecretKey := types.NamespacedName{Namespace: machine.Namespace, Name: talosConfig.Status.DataSecretName}
 	if err := r.Get(ctx, bootstrapDataSecretKey, bootstrapDataSecret); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
