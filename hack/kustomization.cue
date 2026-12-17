@@ -10,6 +10,7 @@ kind:       "Kustomization"
 resources: [
 	"base",
 	"rbac",
+	"crd",
 ]
 images: [
 	{
