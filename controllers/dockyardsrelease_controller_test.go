@@ -12,69 +12,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package controllers
+package controllers_test
 
 import (
-	"context"
-	"log/slog"
-	"os"
 	"testing"
 
-	"github.com/go-logr/logr"
-	"github.com/google/go-cmp/cmp"
+	"github.com/onsi/gomega"
 	dockyardsv1 "github.com/sudoswedenab/dockyards-backend/api/v1alpha3"
-	"github.com/sudoswedenab/dockyards-kubevirt/test/mockcrds"
+	"github.com/sudoswedenab/dockyards-kubevirt/controllers"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	cdiv1 "kubevirt.io/containerized-data-importer-api/pkg/apis/core/v1beta1"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/envtest"
-	"sigs.k8s.io/controller-runtime/pkg/manager"
-	"sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	"sigs.k8s.io/controller-runtime/pkg/envtest/komega"
 )
 
 func TestDockyardsReleaseReconciler_ReconcileDataVolume(t *testing.T) {
-	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
-		t.Skip("no kubebuilder assets configured")
-	}
-
-	env := envtest.Environment{
-		CRDs: mockcrds.CRDs,
-	}
-
-	textHandler := slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError})
-	slogr := logr.FromSlogHandler(textHandler)
-
-	ctrl.SetLogger(slogr)
-
-	ctx, cancel := context.WithCancel(context.Background())
-
-	cfg, err := env.Start()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	t.Cleanup(func() {
-		cancel()
-		err := env.Stop()
-		if err != nil {
-			panic(err)
-		}
-	})
-
-	scheme := runtime.NewScheme()
-
-	_ = cdiv1.AddToScheme(scheme)
-	_ = corev1.AddToScheme(scheme)
-	_ = dockyardsv1.AddToScheme(scheme)
-
-	c, err := client.New(cfg, client.Options{Scheme: scheme})
-	if err != nil {
-		t.Fatal(err)
-	}
+	ctx := t.Context()
+	c := mgr.GetClient()
+	g := gomega.NewWithT(t)
 
 	namespace := corev1.Namespace{
 		ObjectMeta: metav1.ObjectMeta{
@@ -82,53 +41,20 @@ func TestDockyardsReleaseReconciler_ReconcileDataVolume(t *testing.T) {
 		},
 	}
 
-	err = c.Create(ctx, &namespace)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	mgr, err := manager.New(cfg, manager.Options{
-		Scheme: scheme,
-		Metrics: server.Options{
-			BindAddress: "0",
-		},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	go func() {
-		err := mgr.Start(ctx)
-		if err != nil {
-			panic(err)
-		}
-	}()
+	g.Expect(c.Create(ctx, &namespace)).To(gomega.Succeed())
 
 	dataVolumeStorageClassName := "test-block"
 
-	assertNonBlockVolumeMode := func(t *testing.T, volumeMode *corev1.PersistentVolumeMode) {
-		t.Helper()
-
-		if volumeMode == nil {
-			return
-		}
-
-		if *volumeMode == corev1.PersistentVolumeBlock {
-			t.Fatalf("expected non-block storage, got %q", *volumeMode)
-		}
-
-		if *volumeMode != corev1.PersistentVolumeFilesystem {
-			t.Fatalf("expected %q or nil, got %q", corev1.PersistentVolumeFilesystem, *volumeMode)
-		}
-	}
-
-	reconciler := DockyardsReleaseReconciler{
-		Client:                     mgr.GetClient(),
-		DataVolumeStorageClassName: &dataVolumeStorageClassName,
-		UseBlockStorage:            true,
-	}
-
 	t.Run("test release", func(t *testing.T) {
+		ctx := t.Context()
+		g := gomega.NewWithT(t)
+
+		r := controllers.DockyardsReleaseReconciler{
+			Client:                     mgr.GetClient(),
+			DataVolumeStorageClassName: &dataVolumeStorageClassName,
+			UseBlockStorage:            true,
+		}
+
 		release := dockyardsv1.Release{
 			ObjectMeta: metav1.ObjectMeta{
 				GenerateName: "test-",
@@ -142,31 +68,31 @@ func TestDockyardsReleaseReconciler_ReconcileDataVolume(t *testing.T) {
 			},
 		}
 
-		err := c.Create(ctx, &release)
-		if err != nil {
-			t.Fatal(err)
+		g.Expect(c.Create(ctx, &release)).To(gomega.Succeed())
+
+		g.Eventually(komega.UpdateStatus(&release, func() {
+			release.Status.LatestVersion = "v1.2.3"
+			release.Status.LatestURL = new("http://localhost:1234/testing/openstack-amd64.raw.xz")
+		})).Should(gomega.Succeed())
+
+		g.Eventually(komega.Object(&release)).ShouldNot(gomega.HaveField("Status.LatestURL", gomega.BeZero()))
+
+		req := ctrl.Request{
+			NamespacedName: types.NamespacedName{
+				Namespace: release.Namespace,
+				Name:      release.Name,
+			},
 		}
 
-		release.Status.LatestVersion = "v1.2.3"
-		release.Status.LatestURL = new("http://localhost:1234/testing/openstack-amd64.raw.xz")
-
-		_, err = reconciler.reconcileDataVolume(ctx, &release)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		objectKey := client.ObjectKey{
-			Name:      release.Name + "-" + release.Status.LatestVersion,
-			Namespace: release.Namespace,
-		}
-
-		var actualDataVolume cdiv1.DataVolume
-		err = c.Get(ctx, objectKey, &actualDataVolume)
-		if err != nil {
-			t.Fatal(err)
-		}
+		result, err := r.Reconcile(ctx, req)
+		g.Expect(result).To(gomega.BeZero())
+		g.Expect(err).ToNot(gomega.HaveOccurred())
 
 		expectedDataVolume := cdiv1.DataVolume{
+			TypeMeta: metav1.TypeMeta{
+				APIVersion: cdiv1.GroupVersion.String(),
+				Kind:       "DataVolume",
+			},
 			ObjectMeta: metav1.ObjectMeta{
 				Annotations: map[string]string{
 					"cdi.kubevirt.io/storage.bind.immediate.requested": "",
@@ -184,12 +110,6 @@ func TestDockyardsReleaseReconciler_ReconcileDataVolume(t *testing.T) {
 						UID:        release.UID,
 					},
 				},
-				//
-				CreationTimestamp: actualDataVolume.CreationTimestamp,
-				Generation:        actualDataVolume.Generation,
-				ManagedFields:     actualDataVolume.ManagedFields,
-				ResourceVersion:   actualDataVolume.ResourceVersion,
-				UID:               actualDataVolume.UID,
 			},
 			Spec: cdiv1.DataVolumeSpec{
 				Source: &cdiv1.DataVolumeSource{
@@ -212,29 +132,25 @@ func TestDockyardsReleaseReconciler_ReconcileDataVolume(t *testing.T) {
 			},
 		}
 
-		if !cmp.Equal(actualDataVolume, expectedDataVolume) {
-			t.Errorf("diff: %s", cmp.Diff(expectedDataVolume, actualDataVolume))
+		actualDataVolume := cdiv1.DataVolume{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: expectedDataVolume.Namespace,
+				Name:      expectedDataVolume.Name,
+			},
 		}
-
-		var actualDataSource cdiv1.DataSource
-		err = c.Get(ctx, client.ObjectKeyFromObject(&release), &actualDataSource)
-		if err != nil {
-			t.Fatal(err)
-		}
+		g.Eventually(komega.Object(&actualDataVolume)).Should(komega.EqualObject(&expectedDataVolume, komega.IgnoreAutogeneratedMetadata))
 
 		expectedDataSource := cdiv1.DataSource{
+			TypeMeta: metav1.TypeMeta{
+				APIVersion: cdiv1.GroupVersion.String(),
+				Kind:       "DataSource",
+			},
 			ObjectMeta: metav1.ObjectMeta{
 				Labels: map[string]string{
 					dockyardsv1.LabelReleaseName: release.Name,
 				},
 				Name:      release.Name,
 				Namespace: release.Namespace,
-				//
-				CreationTimestamp: actualDataSource.CreationTimestamp,
-				Generation:        actualDataSource.Generation,
-				ManagedFields:     actualDataSource.ManagedFields,
-				ResourceVersion:   actualDataSource.ResourceVersion,
-				UID:               actualDataSource.UID,
 			},
 			Spec: cdiv1.DataSourceSpec{
 				Source: cdiv1.DataSourceSource{
@@ -246,13 +162,20 @@ func TestDockyardsReleaseReconciler_ReconcileDataVolume(t *testing.T) {
 			},
 		}
 
-		if !cmp.Equal(actualDataSource, expectedDataSource) {
-			t.Errorf("diff: %s", cmp.Diff(expectedDataSource, actualDataSource))
+		actualDataSource := cdiv1.DataSource{
+			ObjectMeta: metav1.ObjectMeta{
+				Namespace: expectedDataSource.Namespace,
+				Name:      expectedDataSource.Name,
+			},
 		}
+		g.Eventually(komega.Object(&actualDataSource)).Should(komega.EqualObject(&expectedDataSource, komega.IgnoreAutogeneratedMetadata))
 	})
 
 	t.Run("test release without block storage", func(t *testing.T) {
-		nonBlockReconciler := DockyardsReleaseReconciler{
+		ctx := t.Context()
+		g := gomega.NewWithT(t)
+
+		r := controllers.DockyardsReleaseReconciler{
 			Client:                     mgr.GetClient(),
 			DataVolumeStorageClassName: &dataVolumeStorageClassName,
 			UseBlockStorage:            false,
@@ -271,34 +194,38 @@ func TestDockyardsReleaseReconciler_ReconcileDataVolume(t *testing.T) {
 			},
 		}
 
-		err := c.Create(ctx, &release)
-		if err != nil {
-			t.Fatal(err)
+		g.Expect(c.Create(ctx, &release)).To(gomega.Succeed())
+
+		g.Eventually(komega.UpdateStatus(&release, func() {
+			release.Status.LatestVersion = "v1.2.3"
+			release.Status.LatestURL = new("http://localhost:1234/testing/openstack-amd64.raw.xz")
+		})).Should(gomega.Succeed())
+
+		g.Eventually(komega.Object(&release)).ShouldNot(gomega.HaveField("Status.LatestURL", gomega.BeZero()))
+
+		req := ctrl.Request{
+			NamespacedName: types.NamespacedName{
+				Namespace: release.Namespace,
+				Name:      release.Name,
+			},
 		}
 
-		release.Status.LatestVersion = "v1.2.3"
-		release.Status.LatestURL = new("http://localhost:1234/testing/openstack-amd64.raw.xz")
-
-		_, err = nonBlockReconciler.reconcileDataVolume(ctx, &release)
-		if err != nil {
-			t.Fatal(err)
-		}
+		result, err := r.Reconcile(ctx, req)
+		g.Expect(result).To(gomega.BeZero())
+		g.Expect(err).ToNot(gomega.HaveOccurred())
 
 		objectKey := client.ObjectKey{
 			Name:      release.Name + "-" + release.Status.LatestVersion,
 			Namespace: release.Namespace,
 		}
 
-		var actualDataVolume cdiv1.DataVolume
-		err = c.Get(ctx, objectKey, &actualDataVolume)
-		if err != nil {
-			t.Fatal(err)
-		}
+		g.Eventually(func(g gomega.Gomega) {
+			var actualDataVolume cdiv1.DataVolume
+			err = c.Get(ctx, objectKey, &actualDataVolume)
+			g.Expect(err).ToNot(gomega.HaveOccurred())
 
-		if actualDataVolume.Spec.Storage == nil {
-			t.Fatalf("expected dataVolume.spec.storage to be set")
-		}
-
-		assertNonBlockVolumeMode(t, actualDataVolume.Spec.Storage.VolumeMode)
+			g.Expect(actualDataVolume.Spec.Storage).ToNot(gomega.BeNil())
+			g.Expect(actualDataVolume.Spec.Storage.VolumeMode).To(gomega.BeNil())
+		}).Should(gomega.Succeed())
 	})
 }
